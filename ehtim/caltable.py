@@ -309,7 +309,7 @@ class Caltable:
             markersize = markersize * np.ones(len(sites))
 
         # plot gain on each site
-        tmins = tmaxes = gmins = gmaxes = []
+        tmins, tmaxes, gmins, gmaxes = [], [], [], []
         for s in range(len(sites)):
             site = sites[s]
             times = self.gains[site]['time']

@@ -1514,6 +1514,29 @@ class TestPlottingWithDterms:
             plt.close('all')
             plt.switch_backend(original_backend)
 
+    def test_plot_gains_default_ranges_use_times_and_gains_separately(
+            self, obs_direct, constant_gain_caltable_factory):
+        import matplotlib.pyplot as plt
+
+        ct = constant_gain_caltable_factory(CONST_REAL_GAIN)
+        sites = _first_sites(obs_direct, 2)
+        times = np.concatenate([ct.gains[s]['time'] for s in sites])
+        gains = np.concatenate([np.abs(ct.gains[s]['rscale']) for s in sites])
+
+        original_backend = plt.get_backend()
+        plt.switch_backend('Agg')
+        try:
+            axis = ct.plot_gains(sites, show=False)
+            tmin, tmax = times.min(), times.max()
+            gmin, gmax = gains.min(), gains.max()
+            assert axis.get_xlim() == pytest.approx(
+                (tmin - 0.2 * abs(tmin), tmax + 0.2 * abs(tmax)))
+            assert axis.get_ylim() == pytest.approx(
+                (gmin - 0.2 * abs(gmin), gmax + 0.2 * abs(gmax)))
+        finally:
+            plt.close('all')
+            plt.switch_backend(original_backend)
+
 
 class TestTransformsCarryDterms:
     """pad_scans / scan_avg / merge resample gains; the leakage table rides
