@@ -223,6 +223,27 @@ def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
     assert res.status == 0
 
 
+def test_restart_does_not_stop_on_its_first_small_steps():
+    # after a cold restart L-BFGS's first steps can be tiny, and with a large constant in J
+    # one of them used to pass the ftol test and end the round far from the optimum
+    import jax.numpy as jnp
+
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=2000)
+    lam = jnp.asarray(np.logspace(-4, 2, 2000))
+
+    def loss(x):
+        return 517.0 + 0.5 * jnp.sum(lam * (x - a) ** 2)
+
+    optdict = {"maxiter": 500, "ftol": 1e-8, "gtol": 1e-8, "maxcor": NHIST, "maxls": MAXLS}
+    x = np.zeros(2000)
+    for _ in range(2):
+        x = run_optimizer("optax-lbfgs", _toy_builder(loss), x0=x, optdict=optdict).x
+    gap = float(loss(jnp.asarray(x))) - 517.0
+    res = run_optimizer("optax-lbfgs", _toy_builder(loss), x0=x, optdict=optdict)
+    assert res.fun - 517.0 < 0.8 * gap
+
+
 def test_zero_iterations_is_not_reported_as_success():
     res = run_optimizer("adam", _toy_builder(_quadratic()), x0=np.array([0.0, 0.0]),
                         optdict={**OPTDICT, "maxiter": 0})

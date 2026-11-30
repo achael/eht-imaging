@@ -110,6 +110,7 @@ def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=N
 
 
 _DEFAULT_LR = 1e-2  # step size for the first-order optax builtins (adam/sgd/...)
+_FTOL_STEPS = 10  # steps in a row under ftol before stopping; a restart's first steps are often tiny
 
 
 def resolve_optax(optimizer, optdict):
@@ -171,7 +172,8 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
     This is the single-image driver. The whole loop is one jitted while_loop, so x
     and the optimizer state stay on the GPU from start to finish with no host sync
     per step. `maxiter` caps the iteration count just like the same-named scipy
-    option, and the tolerances stop it earlier once it has converged.
+    option, and the tolerances stop it earlier once it has converged. The ftol test
+    needs `_FTOL_STEPS` small steps in a row, so one short step after a restart doesn't end the run.
 
     `aux` carries the sharded data (None on a single device). It has to be a jit
     argument rather than a closure, because closing over sharded arrays makes jax
@@ -217,22 +219,23 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
             vg, lossfn = value_and_grad, loss
 
         def cond(carry):
-            i, _, _, gnorm, _, dval = carry
-            return (i < maxiter) & (gnorm > gtol) & (dval > ftol)
+            i, _, _, gnorm, _, _, nsmall = carry
+            return (i < maxiter) & (gnorm > gtol) & (nsmall < _FTOL_STEPS)
 
         def body(carry):
-            i, x, st, _, prev, _ = carry
+            i, x, st, _, prev, _, nsmall = carry
             x, st, val, grad = _optax_step(gt, needs_ls, vg, lossfn, x, st)
             rel = jnp.abs(prev - val) / jnp.maximum(jnp.abs(val), 1.0)
-            return (i + 1, x, st, jnp.linalg.norm(grad), val, rel)
+            nsmall = jnp.where(rel <= ftol, nsmall + 1, 0)
+            return (i + 1, x, st, jnp.linalg.norm(grad), val, rel, nsmall)
 
-        init = (0, x_init, gt.init(x_init), jnp.inf, jnp.inf, jnp.inf)
-        i, x, _, gnorm_loop, _, dval = jax.lax.while_loop(cond, body, init)
+        init = (0, x_init, gt.init(x_init), jnp.inf, jnp.inf, jnp.inf, 0)
+        i, x, _, gnorm_loop, _, dval, nsmall = jax.lax.while_loop(cond, body, init)
         # the loop's value and gradient are from before its last step; re-evaluate at the x we return
         val, grad = vg(x)
-        return x, val, i, jnp.linalg.norm(grad), dval, gnorm_loop
+        return x, val, i, jnp.linalg.norm(grad), dval, gnorm_loop, nsmall
 
-    x, val, nit, gnorm, dval, gnorm_loop = run(x0, aux)
+    x, val, nit, gnorm, dval, gnorm_loop, nsmall = run(x0, aux)
     val, nit, gnorm, dval, gnorm_loop = float(val), int(nit), float(gnorm), float(dval), float(gnorm_loop)
 
     # A NaN fails every test in cond, so the loop exits as if converged; check that first.
@@ -245,8 +248,8 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
         # the loop tests the gradient before its last step, so a stop there counts too
         success, status = True, 0
         message = "CONVERGENCE: GRADIENT NORM <= GTOL"
-    elif dval <= ftol:
-        # Reported separately from gtol: a stalled step also lands here, with a large gradient.
+    elif int(nsmall) >= _FTOL_STEPS:
+        # Reported separately from gtol: a long stall also lands here, with a large gradient.
         success, status = True, 0
         message = "CONVERGENCE: RELATIVE REDUCTION OF F <= FTOL"
     else:
