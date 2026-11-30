@@ -124,6 +124,21 @@ def test_survey_lbfgs_history_is_tunable(obs_direct, gauss_im, gauss_prior, monk
     assert seen["maxcor"] == 7
 
 
+def test_survey_passes_maxcor_to_the_optimizer(obs_direct, gauss_im, gauss_prior, monkeypatch):
+    # the knob has to reach resolve_optax through _inner_survey, not just exist
+    import ehtim.imaging.survey_gpu as sg
+    seen, real = [], sg.resolve_optax
+
+    def spy(optimizer, optdict):
+        seen.append(optdict["maxcor"])
+        return real(optimizer, optdict)
+
+    monkeypatch.setattr(sg, "resolve_optax", spy)
+    sg.run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
+                      weight_grid={"tv": np.array([1.0])}, maxit=2, maxcor=7)
+    assert seen == [7]
+
+
 @pytest.mark.parametrize("name", ["optax-lbfgs", "optax-lbfgs-bt"])
 def test_survey_maxcor_sizes_the_optimizer_state(name):
     # go through resolve_optax, where "maxcor" becomes optax's memory_size; calling optax
