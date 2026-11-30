@@ -68,8 +68,8 @@ JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 MEANPOL_INIT = 0.2     # mean polarization fraction
 SIGMAPOL_INIT = 1.e-2  # perturbation scale
 
-# randomfloor for embedding masked images in the regularizers (fast/nfft only); it has no
-# effect here because these calls leave clipfloor at 0
+# Random floor used when embedding masked images for the chi^2 terms (fast/nfft only); it has
+# no effect because these calls leave clipfloor at 0
 EMBED_RANDOMFLOOR = True
 
 # `logamp` aliases `amp` (same data product). Pol dtypes have no `fast`.

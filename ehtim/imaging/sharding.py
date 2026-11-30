@@ -9,8 +9,8 @@ function with the same signature as the single-device one, so the optax loop in
 There are two ways to divide the work:
 
 - `shard_axis="baseline"` gives each GPU a slice of the visibilities. This is the general
-  case: any data term and transform the jax backend supports (so not `fast` or the
-  `_diag` closures).
+  case: any data term and transform the jax backend supports (so not `fast`, `logamp` or
+  the `_diag` closures).
 - `shard_axis="frequency"` gives each GPU a few frequency channels. It needs
   multifrequency data (`n_obs > 1`), dense vis/amp terms only (closure terms and nfft are
   rejected), and the same number of visibilities in every channel. With fewer channels

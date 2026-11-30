@@ -3459,9 +3459,8 @@ def plot_i(im, Prior, nit, chi2_dict, **kwargs):
 
 # TODO: consolidate `embed` (1D, this function) and `embed_imarr`
 # (1D or 2D, below) into a single implementation -- their bodies overlap.
-# Fixed seed so the random off-mask floor is reproducible run-to-run (a deterministic
-# objective) and independent of global np.random state. The floor only breaks TV
-# gradient symmetry on not-solved-for pixels, so a fixed pattern serves the same purpose.
+# Fixed seed so the random off-mask floor is reproducible and independent of the global
+# np.random state
 _FLOOR_SEED = 0
 
 
@@ -3472,7 +3471,7 @@ def embed(imvec, mask, clipfloor=0., randomfloor=False):
     mbool = mask.astype(bool)
     on = mbool.nonzero()[0]
     off = (~mbool).nonzero()[0]
-    if randomfloor:  # zero when clipfloor is 0, the default
+    if randomfloor:  # the floor is zero when clipfloor is 0, the default
         floor = clipfloor * np.abs(np.random.default_rng(_FLOOR_SEED).normal(size=len(off)))
     else:
         floor = np.full(len(off), clipfloor)

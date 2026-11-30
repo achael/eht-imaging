@@ -513,7 +513,7 @@ class Array:
 
         """Add a ground station to the array
 
-           Pass either the legacy symmetric kwargs (`sefd`, `dr`, `dl`, only
+           Pass either the legacy symmetric kwargs (`sefd`, `dr`, `dl`; only
            valid for feed_type='rl') OR the generic per-feed kwargs
            (`sefd_p1`/`sefd_p2`, `d_p1`/`d_p2`). Mixing legacy and generic
            kwargs for the same field raises ValueError.
