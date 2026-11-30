@@ -480,7 +480,7 @@ class Imager:
             mf_rm=kwargs.get('mf_rm', mf_cfg.mf_rm),
             mf_cm=kwargs.get('mf_cm', mf_cfg.mf_cm),
         )
-        # mf=None keeps the setting the imager was constructed with
+        # mf=None keeps the current setting
         mf = self._config.mf if mf is None else mf
         self._config = self._config._replace(mf=mf, mf_config=new_mf_cfg)
         if kwargs.get('mf_which_solve') is not None:
@@ -646,7 +646,7 @@ class Imager:
         )
 
         # Rebuild if a setting that feeds the data products changed, including before the first
-        # run; the history checks below only print what changed
+        # run. The checks below also report what changed since the last run.
         self._mark_stale_if_settings_changed()
 
         if self.nruns == 0:
@@ -1104,7 +1104,7 @@ class Imager:
 
     def _append_image_history(self, outim, logstr):
         self.logstr += (logstr + "\n")
-        # Copy mutable settings so a later in-place edit is not compared with itself
+        # Store copies of mutable settings so a later in-place edit shows up as a change
         self._history.append(ImagerRunState(
             out=outim,
             obslist=list(self.obslist_next),
