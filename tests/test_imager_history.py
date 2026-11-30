@@ -398,17 +398,16 @@ class TestObsLastVsObslistLast:
 # ---------------------------------------------------------------------------
 # Data-product staleness
 # ---------------------------------------------------------------------------
-# Imager.__init__ builds the data products right away, so any later change to a setting
-# that feeds them has to be noticed, or the run uses data built for other settings.
+# Changing a setting that feeds the data products must trigger a rebuild.
 
 
-# this observation is a bright point source: the lowest amplitude SNR is about 286, so a
-# cut has to be well above the usual few-sigma value to remove anything
+# The test source is bright (lowest amplitude SNR about 286), so the cut must be high to
+# drop any points
 SNRCUT = 500.0
 
 
 def _staleness_imager(**kwargs):
-    """Single-term imager for the staleness tests."""
+    """Return a small single-term imager for the staleness tests."""
     defaults = dict(data_term={"amp": 1}, reg_term={"simple": 1}, maxit=2)
     defaults.update(kwargs)
     return _make_test_imager(**defaults)
@@ -430,7 +429,7 @@ class TestSettingsAppliedAfterConstruction:
         assert _n_amp(via_attrs) == _n_amp(via_kwargs)
 
     def test_an_snrcut_edited_in_place_is_noticed(self):
-        # the run history used to store the live dict, so this compared it against itself
+        # An in-place edit to snrcut must trigger a rebuild
         imgr = _staleness_imager()
         before = _n_amp(imgr)
         imgr.make_image(show_updates=False)
@@ -441,7 +440,7 @@ class TestSettingsAppliedAfterConstruction:
 
     @staticmethod
     def _per_site_noise(imgr):
-        # real site names, or the per-site dict applies to nothing
+        # Use real site names so the per-site noise applies
         return {s: 0.1 for s in sorted(set(np.unique(imgr.obslist_next[0].data["t1"])))}
 
     @pytest.mark.parametrize("edit", [
@@ -450,8 +449,7 @@ class TestSettingsAppliedAfterConstruction:
                           TestSettingsAppliedAfterConstruction._per_site_noise(g)),
     ], ids=["snrcut-in-place", "per-site-systematic-noise"])
     def test_edits_before_the_first_run_are_noticed(self, edit):
-        # before the first make_image there is no history, so the legacy comparisons
-        # cannot run and the signature is the only thing that can catch this
+        # Edits made before the first make_image must also trigger a rebuild
         imgr = _staleness_imager()
         imgr.init_imager()
         before = float(np.asarray(imgr._data_tuples["amp"][1]).sum())
@@ -459,7 +457,7 @@ class TestSettingsAppliedAfterConstruction:
         imgr.check_params()
         assert imgr._change_imgr_params
         imgr.init_imager()
-        # both edits move the sigmas: snrcut drops points, systematic noise inflates them
+        # Both edits change the sigmas: snrcut drops points, systematic noise inflates them
         assert float(np.asarray(imgr._data_tuples["amp"][1]).sum()) != before
 
     @pytest.mark.parametrize("attr,value", [
@@ -483,7 +481,7 @@ class TestSettingsAppliedAfterConstruction:
         assert imgr._change_imgr_params
 
     def test_a_transform_change_is_noticed(self):
-        # ttype selects the Fourier operator, so the cached one is the wrong kind
+        # ttype selects the Fourier operator, so changing it needs a rebuild
         imgr = _staleness_imager()
         imgr.make_image(show_updates=False)
         imgr._config = imgr._config._replace(ttype="nfft")
@@ -499,7 +497,7 @@ class TestSettingsAppliedAfterConstruction:
 
 
 class TestNothingIsRecomputedWithoutCause:
-    """A fix that recomputed unconditionally would satisfy everything above."""
+    """Settings that do not affect the data products must not trigger a rebuild."""
 
     def test_repeated_checks_leave_the_products_alone(self):
         imgr = _staleness_imager()
@@ -516,8 +514,8 @@ class TestNothingIsRecomputedWithoutCause:
         assert imgr._data_tuples["amp"][0] is before
 
     def test_a_polarimetric_run_does_not_rebuild_every_call(self):
-        # make_image copies prior_next on every polarimetric call, so keying the prior by
-        # identity rebuilt the Fourier operators every time
+        # make_image copies prior_next on every polarimetric call, which alone must not
+        # trigger a rebuild
         imgr = _staleness_imager(data_term={"pvis": 1}, reg_term={"hw": 1}, pol="P",
                                  transform=["log", "mcv"])
         imgr.make_image(show_updates=False)
@@ -526,7 +524,7 @@ class TestNothingIsRecomputedWithoutCause:
         assert imgr._data_tuples["pvis"][0] is before
 
     def test_a_regularizer_weight_change_does_not_rebuild_the_data(self):
-        # regularizers do not touch the data products
+        # Regularizers do not affect the data products
         imgr = _staleness_imager()
         imgr.make_image(show_updates=False)
         before = imgr._data_tuples["amp"][0]
@@ -538,7 +536,7 @@ class TestNothingIsRecomputedWithoutCause:
 
 class TestMultifrequencyFlag:
     def test_a_constructor_set_mf_survives_make_image(self):
-        # make_image's mf default used to overwrite whatever the constructor was given
+        # make_image must keep the mf setting from the constructor
         im = eh.image.make_empty(32, 200 * eh.RADPERUAS, 17.761, -29.0, rf=230e9)
         im.imvec = np.zeros(32 * 32)
         im.imvec[32 * 16 + 16] = 1.0

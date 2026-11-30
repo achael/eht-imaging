@@ -480,8 +480,7 @@ class Imager:
             mf_rm=kwargs.get('mf_rm', mf_cfg.mf_rm),
             mf_cm=kwargs.get('mf_cm', mf_cfg.mf_cm),
         )
-        # mf=None keeps whatever the constructor was given; the old False default
-        # silently turned off a multifrequency imager on its first run
+        # mf=None keeps the setting the imager was constructed with
         mf = self._config.mf if mf is None else mf
         self._config = self._config._replace(mf=mf, mf_config=new_mf_cfg)
         if kwargs.get('mf_which_solve') is not None:
@@ -646,8 +645,8 @@ class Imager:
             self.freq_list,
         )
 
-        # compare against the settings the products were built with, so attributes set before
-        # the first make_image count too; the history checks below stay for their messages
+        # Rebuild if a setting that feeds the data products changed, including before the first
+        # run; the history checks below only print what changed
         self._mark_stale_if_settings_changed()
 
         if self.nruns == 0:
@@ -857,33 +856,30 @@ class Imager:
         )
 
     def _data_signature(self):
-        """Snapshot of every setting that feeds the imager data products.
+        """Return a snapshot of the settings that feed the data products.
 
-        `check_params` compares this against the value taken when the products were last
-        built, so a setting marks them stale whether it arrived as a constructor kwarg or
-        was assigned afterwards. The mutable pieces are copied: an edit in place would
-        otherwise compare equal to itself.
+        Mutable settings are copied, so an in-place edit shows up as a change.
 
         Returns
         -------
         tuple
-            Comparable snapshot of the data-affecting settings.
+            Snapshot that can be compared with ``==``.
         """
-        # transforms is an ndarray, so the config cannot be compared as-is
+        # Convert transforms (an ndarray) to a tuple so the config compares with ==
         config = self._config._replace(transforms=tuple(self._config.transforms))
         weighting = self._data_weighting_params()
-        # snrcut and systematic_noise can both be per-term/per-site dicts
+        # snrcut and systematic_noise may be dicts, so copy them
         weighting = weighting._replace(
             snrcut=dict(weighting.snrcut),
             systematic_noise=(dict(weighting.systematic_noise)
                               if isinstance(weighting.systematic_noise, dict)
                               else weighting.systematic_noise))
-        # key the prior by value: make_image copies it on every polarimetric call, and only its
-        # geometry and embed mask reach the data products
+        # Compare the prior by value, since make_image copies it on polarimetric runs; only its
+        # geometry and embed mask affect the data products
         prior_key = (self.prior_next.xdim, self.prior_next.ydim, self.prior_next.psize,
                      self.prior_next.pulse,
                      (np.asarray(self.prior_next.imvec) > self.clipfloor_next).tobytes())
-        # checksum each observation's data so an in-place edit counts as a change
+        # Checksum each observation's data so in-place edits are detected
         obs_key = tuple((id(obs), zlib.crc32(np.ascontiguousarray(obs.data).view(np.uint8)))
                         for obs in self.obslist_next)
         return (obs_key, prior_key, tuple(self.freq_list),
@@ -892,10 +888,9 @@ class Imager:
                 self._fft_params())
 
     def _mark_stale_if_settings_changed(self):
-        """Flag the data products for rebuild when a setting that feeds them has changed.
+        """Flag the data products for rebuild if a setting that feeds them has changed.
 
-        Called from both `check_params` and `init_imager` so the products are right
-        whichever one the caller reaches first.
+        Called from both `check_params` and `init_imager`.
         """
         if (getattr(self, "_data_sig_at_build", None) is None
                 or self._data_signature() != self._data_sig_at_build):
@@ -1109,8 +1104,7 @@ class Imager:
 
     def _append_image_history(self, outim, logstr):
         self.logstr += (logstr + "\n")
-        # copy the mutable containers: storing them live made a later in-place edit
-        # compare equal to itself, so change detection could never see it
+        # Copy mutable settings so a later in-place edit is not compared with itself
         self._history.append(ImagerRunState(
             out=outim,
             obslist=list(self.obslist_next),
