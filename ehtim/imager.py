@@ -619,11 +619,10 @@ class Imager:
         except Exception:  # TODO -- issues for some users with res.message
             pass
 
-        # Outside the try above, which swallows everything: a non-finite solution means the
-        # image below is unusable, and printing alone is too easy to miss.
+        # Warn outside the try block above, which suppresses all exceptions
         if not np.all(np.isfinite(res.x)):
             warnings.warn(
-                f"the optimizer returned a non-finite image, so this result is not usable "
+                f"optimizer returned a non-finite image; the result is not usable "
                 f"({getattr(res, 'message', 'no message')})",
                 RuntimeWarning, stacklevel=2)
 

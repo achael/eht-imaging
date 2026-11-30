@@ -142,13 +142,12 @@ def test_unknown_optimizer_raises(make_opt_imager):
 
 
 # ============================== what the optax path reports ==============================
-# These check that the optax driver's OptimizeResult describes the run that actually happened.
-# A small quadratic is enough, since what is under test is the bookkeeping around the loop.
+# Check the OptimizeResult returned by the optax driver, using small quadratic objectives.
 OPTDICT = {"maxiter": 1, "ftol": 1e-12, "gtol": 1e-12, "maxcor": NHIST, "maxls": MAXLS}
 
 
 def _toy_builder(loss_fn):
-    """build_loss for the optax path, from a plain jax scalar function."""
+    """Return a `build_loss` callable for the optax path from a jax scalar function."""
     import jax
     import jax.numpy as jnp
 
@@ -158,8 +157,7 @@ def _toy_builder(loss_fn):
 
 
 def test_result_fun_is_the_objective_at_the_returned_x():
-    # res.fun must describe res.x. Evaluating inside the step, before the update is applied,
-    # pairs the new iterate with the previous iterate's value.
+    # `res.fun` must be the objective at `res.x`, not at the previous iterate
     import jax.numpy as jnp
 
     def loss(x):
@@ -179,7 +177,7 @@ def _quadratic():
 
 
 def _single_where():
-    """Value takes the safe branch, derivative of the unsafe one is still NaN."""
+    """Return a loss whose value is finite but whose gradient is NaN for negative x."""
     import jax.numpy as jnp
 
     def loss(x):
@@ -188,8 +186,7 @@ def _single_where():
 
 
 def test_maxiter_truncation_is_not_reported_as_success():
-    # scipy returns success=False / status=1 when it runs out of iterations; the optax path
-    # should agree rather than calling every exit a convergence.
+    # Running out of iterations gives success=False and status=1, as in scipy
     x0 = np.array([0.0, 0.0, 0.0])
     res = run_optimizer("adam", _toy_builder(_quadratic()), x0=x0, optdict=OPTDICT)
     assert res.nit == 1
@@ -198,8 +195,7 @@ def test_maxiter_truncation_is_not_reported_as_success():
 
 
 def test_converged_run_reports_success():
-    # sgd at lr=0.5 lands exactly on this quadratic's optimum in one step. The stopping test is
-    # evaluated at the returned iterate, so that is convergence, not running out of iterations.
+    # SGD with lr=0.5 reaches the optimum in one step, so the run counts as converged
     res = run_optimizer(optax.sgd(0.5), _toy_builder(_quadratic()),
                         x0=np.array([0.0, 0.0]), optdict=OPTDICT)
     assert res.success is True
@@ -208,8 +204,8 @@ def test_converged_run_reports_success():
 
 
 def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
-    # momentum can pass the gradient test and then take one more step away from it;
-    # that run stopped on gtol, not on maxiter
+    # Momentum can pass the gradient test and then step away from the optimum; the run
+    # still stopped on gtol
     import jax.numpy as jnp
 
     def loss(x):
@@ -224,8 +220,8 @@ def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
 
 
 def test_restart_does_not_stop_on_its_first_small_steps():
-    # after a cold restart L-BFGS's first steps can be tiny, and with a large constant in J
-    # one of them used to pass the ftol test and end the round far from the optimum
+    # After a restart L-BFGS can take a few very short steps; with a large constant in the
+    # objective, one short step must not end the run
     import jax.numpy as jnp
 
     rng = np.random.default_rng(0)
@@ -253,8 +249,7 @@ def test_zero_iterations_is_not_reported_as_success():
 
 
 def test_nonfinite_gradient_is_reported_as_failure():
-    # sqrt of a negative number is NaN in value and gradient, and NaN fails every loop test,
-    # so without an explicit check this run would come back as a success
+    # sqrt of a negative number gives NaN in both the value and the gradient
     import jax.numpy as jnp
 
     def loss(x):
@@ -267,8 +262,7 @@ def test_nonfinite_gradient_is_reported_as_failure():
 
 
 def test_nonfinite_gradient_behind_a_finite_value_is_reported_as_failure():
-    # the value check alone would miss this one: res.fun is finite and only the gradient is
-    # NaN, which is exactly what a single `where` produces.
+    # Finite value with a NaN gradient, as produced by a single `jnp.where`
     res = run_optimizer("adam", _toy_builder(_single_where()), x0=np.array([-1.0, -1.0]),
                         optdict={**OPTDICT, "maxiter": 0})
     assert res.success is False
@@ -278,8 +272,7 @@ def test_nonfinite_gradient_behind_a_finite_value_is_reported_as_failure():
 
 def test_make_image_warns_when_the_optimizer_returns_a_non_finite_image(make_opt_imager,
                                                                        monkeypatch):
-    # make_image prints the result inside a bare `except Exception: pass` and then builds the
-    # Image regardless, so without this the user gets a NaN image and no signal at all.
+    # make_image must warn on a NaN image, since it otherwise only prints the result
     import ehtim.imager as imager_mod
 
     def nan_result(*a, **kw):
@@ -294,7 +287,7 @@ def test_make_image_warns_when_the_optimizer_returns_a_non_finite_image(make_opt
 
 
 def test_nonfinite_value_behind_a_finite_gradient_is_reported_as_failure():
-    # and the mirror image, so neither half of the finite check rests on the other.
+    # NaN value with a finite gradient
     import jax.numpy as jnp
 
     def loss(x):

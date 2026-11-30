@@ -110,7 +110,7 @@ def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=N
 
 
 _DEFAULT_LR = 1e-2  # step size for the first-order optax builtins (adam/sgd/...)
-_FTOL_STEPS = 10  # steps in a row under ftol before stopping; a restart's first steps are often tiny
+_FTOL_STEPS = 10  # consecutive steps below ftol needed to stop on the ftol test
 
 
 def resolve_optax(optimizer, optdict):
@@ -172,8 +172,9 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
     This is the single-image driver. The whole loop is one jitted while_loop, so x
     and the optimizer state stay on the GPU from start to finish with no host sync
     per step. `maxiter` caps the iteration count just like the same-named scipy
-    option, and the tolerances stop it earlier once it has converged. The ftol test
-    needs `_FTOL_STEPS` small steps in a row, so one short step after a restart doesn't end the run.
+    option, and the tolerances stop it earlier once it has converged. The relative-change
+    test must hold for `_FTOL_STEPS` consecutive steps, because L-BFGS often takes very
+    short steps right after a restart.
 
     `aux` carries the sharded data (None on a single device). It has to be a jit
     argument rather than a closure, because closing over sharded arrays makes jax
@@ -184,7 +185,7 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
     gt : optax.GradientTransformation
         The update rule, already resolved by `resolve_optax`.
     needs_ls : bool
-        Whether `gt` runs a line search and so needs the value and a way to re-evaluate.
+        Whether `gt` uses a line search, which needs the current value and the loss.
     value_and_grad, loss : callable
         On-device objective. Both take `(x, aux)` when `aux` is given, otherwise `(x)`.
     x0 : jax array
@@ -192,13 +193,13 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
     optdict : dict
         Reads 'maxiter', 'gtol' and 'ftol'.
     aux : optional
-        Sharded data to thread through as a jit argument.
+        Sharded data, passed to the jitted loop as an argument.
 
     Returns
     -------
     scipy.optimize.OptimizeResult
-        `.fun` is the objective at `.x`, and `.success`/`.status`/`.message` follow scipy's
-        convention: converged, out of iterations, or stopped on a non-finite value.
+        Result with `x`, `fun` (the objective at `x`), `nit`, `success`, `status` and
+        `message`, following the conventions of `scipy.optimize.minimize`.
     """
     import jax
     import jax.numpy as jnp
@@ -231,25 +232,25 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
 
         init = (0, x_init, gt.init(x_init), jnp.inf, jnp.inf, jnp.inf, 0)
         i, x, _, gnorm_loop, _, dval, nsmall = jax.lax.while_loop(cond, body, init)
-        # the loop's value and gradient are from before its last step; re-evaluate at the x we return
+        # Re-evaluate at the returned point; the loop's value and gradient predate its last step
         val, grad = vg(x)
         return x, val, i, jnp.linalg.norm(grad), dval, gnorm_loop, nsmall
 
     x, val, nit, gnorm, dval, gnorm_loop, nsmall = run(x0, aux)
     val, nit, gnorm, dval, gnorm_loop = float(val), int(nit), float(gnorm), float(dval), float(gnorm_loop)
 
-    # A NaN fails every test in cond, so the loop exits as if converged; check that first.
-    # dval stays inf until the loop has run twice.
+    # A NaN fails every comparison in `cond`, so check for non-finite values first.
+    # `dval` is inf until the loop has run twice.
     if not np.isfinite(val) or not np.isfinite(gnorm) or (nit > 1 and not np.isfinite(dval)):
-        # scipy's L-BFGS-B also uses status 2 for an abnormal stop
+        # Status 2 matches scipy's L-BFGS-B for an abnormal stop
         success, status = False, 2
         message = "ABNORMAL: NON-FINITE OBJECTIVE OR GRADIENT"
     elif gnorm <= gtol or gnorm_loop <= gtol:
-        # the loop tests the gradient before its last step, so a stop there counts too
+        # The loop checks the gradient before its last step, so accept a stop there too
         success, status = True, 0
         message = "CONVERGENCE: GRADIENT NORM <= GTOL"
     elif int(nsmall) >= _FTOL_STEPS:
-        # Reported separately from gtol: a long stall also lands here, with a large gradient.
+        # Kept separate from the gtol branch: a long stall with a large gradient also ends here
         success, status = True, 0
         message = "CONVERGENCE: RELATIVE REDUCTION OF F <= FTOL"
     else:
