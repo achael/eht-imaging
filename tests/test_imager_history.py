@@ -475,6 +475,13 @@ class TestSettingsAppliedAfterConstruction:
         imgr.check_params()
         assert imgr._change_imgr_params, f"{attr} left the data products stale"
 
+    def test_an_observation_edited_in_place_is_noticed(self):
+        imgr = _staleness_imager()
+        imgr.make_image(show_updates=False)
+        imgr.obslist_next[0].data["sigma"] *= 2
+        imgr.check_params()
+        assert imgr._change_imgr_params
+
     def test_a_transform_change_is_noticed(self):
         # ttype selects the Fourier operator, so the cached one is the wrong kind
         imgr = _staleness_imager()

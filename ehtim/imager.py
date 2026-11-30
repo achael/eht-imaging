@@ -23,6 +23,7 @@
 
 import copy
 import time
+import zlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -882,7 +883,10 @@ class Imager:
         prior_key = (self.prior_next.xdim, self.prior_next.ydim, self.prior_next.psize,
                      self.prior_next.pulse,
                      (np.asarray(self.prior_next.imvec) > self.clipfloor_next).tobytes())
-        return (tuple(self.obslist_next), prior_key, tuple(self.freq_list),
+        # checksum each observation's data so an in-place edit counts as a change
+        obs_key = tuple((id(obs), zlib.crc32(np.ascontiguousarray(obs.data).view(np.uint8)))
+                        for obs in self.obslist_next)
+        return (obs_key, prior_key, tuple(self.freq_list),
                 self.reffreq, config, self.clipfloor_next,
                 tuple(sorted(self.dat_term_next.keys())), weighting,
                 self._fft_params())
