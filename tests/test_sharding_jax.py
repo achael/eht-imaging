@@ -212,10 +212,11 @@ def test_shard_guard_recommends_the_backtracking_optimizer(obs_direct, gauss_im,
 
 
 def test_shard_with_zoom_linesearch_warns(obs_direct, gauss_im, gauss_prior):
-    # Recommend rather than override: the surrounding code deliberately refuses to
-    # silently swap out an optimizer the caller chose.
+    # recommend rather than override, like the guard above
     import ehtim.warnings as ehw
-    imgr = _build_imager(obs_direct, gauss_im, gauss_prior)
+    imgr = eh.imager.Imager(obs_direct, gauss_prior, prior_im=gauss_prior,
+                            flux=gauss_im.total_flux(), data_term={"vis": 1},
+                            reg_term={"simple": 1}, ttype="nfft", maxit=1)
     with warnings.catch_warnings(record=True) as rec:
         warnings.simplefilter("always")
         try:
@@ -226,6 +227,20 @@ def test_shard_with_zoom_linesearch_warns(obs_direct, gauss_im, gauss_prior):
     got = [w for w in rec if issubclass(w.category, ehw.ShardedLineSearchWarning)]
     assert len(got) == 1, f"expected one line-search warning, got {len(got)}"
     assert "optax-lbfgs-bt" in str(got[0].message)
+
+
+def test_shard_with_zoom_on_direct_does_not_warn(obs_direct, gauss_im, gauss_prior):
+    # the livelock is in cuFFT plan creation, which only the nfft path does
+    import ehtim.warnings as ehw
+    imgr = _build_imager(obs_direct, gauss_im, gauss_prior)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        try:
+            imgr.make_image_I(shard=True, optimizer="optax-lbfgs", maxit=1,
+                              show_updates=False)
+        except Exception:
+            pass
+    assert [w for w in rec if issubclass(w.category, ehw.ShardedLineSearchWarning)] == []
 
 
 def test_shard_with_backtracking_does_not_warn(obs_direct, gauss_im, gauss_prior):
