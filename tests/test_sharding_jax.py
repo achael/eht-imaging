@@ -147,7 +147,7 @@ SHARDED_NFFT_BUDGET_S = 180
 @requires_2gpu
 @pytest.mark.parametrize("dterm", [{"cphase": 1}, {"amp": 1, "cphase": 1}],
                          ids=["cphase", "amp+cphase"])
-def test_sharded_nfft_closures_compile_in_reasonable_time(dterm, tmp_path):
+def test_sharded_nfft_closures_run_on_the_recommended_optimizer(dterm, tmp_path):
     """Run closure terms with shard=True and ttype='nfft' on the recommended optimizer.
 
     Runs in a subprocess so a hang only affects this test.
@@ -176,14 +176,14 @@ def test_sharded_nfft_closures_compile_in_reasonable_time(dterm, tmp_path):
                            text=True, timeout=SHARDED_NFFT_BUDGET_S)
     except subprocess.TimeoutExpired:
         pytest.skip(
-            f"shard+nfft with {dterm} hit the known CUDA driver livelock "
-            f"(cuFFT plan loading; see ShardedLineSearchWarning) within "
-            f"{SHARDED_NFFT_BUDGET_S}s -- not an ehtim regression")
+            f"shard+nfft with {dterm} hung in the CUDA driver while creating cuFFT plans "
+            f"(see ShardedLineSearchWarning) within {SHARDED_NFFT_BUDGET_S}s; this is a driver "
+            f"problem, not an ehtim bug")
     line = [x for x in r.stdout.splitlines() if x.startswith("RESULT")]
     assert line, f"subprocess failed:\n{r.stderr[-1200:]}"
     _, wall, flux, finite = line[0].split()
     assert int(finite) == 1, "reconstruction is not finite"
-    assert float(flux) > 0, f"degenerate reconstruction, flux={flux}"
+    assert float(flux) > 0, f"reconstruction has no positive flux, flux={flux}"
     print(f"shard+nfft {dterm} finished in {float(wall):.1f}s")
 
 
@@ -195,7 +195,7 @@ def test_shard_guard_recommends_the_backtracking_optimizer(obs_direct, gauss_im,
 
 
 def test_shard_with_zoom_linesearch_warns(obs_direct, gauss_im, gauss_prior):
-    # Warn instead of switching the optimizer the caller chose
+    # make_image must warn and keep the optimizer the caller chose
     import ehtim.warnings as ehw
     imgr = eh.imager.Imager(obs_direct, gauss_prior, prior_im=gauss_prior,
                             flux=gauss_im.total_flux(), data_term={"vis": 1},
