@@ -531,13 +531,9 @@ def _assert_state_matches_imager(state, imgr):
 
 
 class TestPolWeightingWarning:
-    """Data weighting reaches the Stokes-I terms only, and compute_data_tuples says so.
+    """Data weighting only applies to Stokes-I terms, and compute_data_tuples warns about it."""
 
-    Weighting the polarimetric data is a separate change; these pin the warning and the gap.
-    """
-
-    # each polarimetric term drops the weighting identically, so all three are exercised:
-    # a warning that only knew about pvis would otherwise pass the whole class
+    # Test every polarimetric term, not just pvis
     POL_CASES = [("pvis", "IP", ["log", "mcv"], {"hw": 1}),
                  ("m", "IP", ["log", "mcv"], {"hw": 1}),
                  ("vvis", "IV", ["log", "vcv"], {"l1v": 1})]
@@ -578,8 +574,7 @@ class TestPolWeightingWarning:
     ], ids=["systematic_noise", "debias", "weighting"])
     def test_the_warning_names_the_setting_that_was_dropped(self, gauss_im_pol, observe,
                                                             setting, expect):
-        # pins which way round the message reads: an inverted or mislabelled message
-        # still fires, and would otherwise pass every other test here
+        # Check that the message names the setting that was ignored
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingIgnoredWarning,
                           match=rf"{re.escape(expect)} does not reach the polarimetric"):
@@ -589,7 +584,7 @@ class TestPolWeightingWarning:
                              ids=["defaults", "snrcut-on-stokes-i-only"])
     def test_does_not_warn_when_the_weighting_is_honoured(self, gauss_im_pol, observe,
                                                           recwarn, kwargs):
-        # snrcut is per term: cutting amp alone is applied, so there is nothing to say
+        # snrcut on amp alone is applied, so there is nothing to warn about
         obs = observe(gauss_im_pol, seed=42)
         self._imager(obs, gauss_im_pol, **kwargs).init_imager()
         assert not [w for w in recwarn
@@ -618,7 +613,7 @@ class TestPolWeightingWarning:
     ], ids=["snrcut", "systematic_noise", "weighting"])
     def test_pol_sigmas_are_untouched_while_stokes_i_moves(self, gauss_im_pol, observe,
                                                            kwargs):
-        # pin the gap itself, so the warning cannot outlive what it warns about
+        # The pol sigmas stay the same while the Stokes-I sigmas change
         obs = observe(gauss_im_pol, seed=42)
         base = self._imager(obs, gauss_im_pol)
         base.init_imager()
@@ -631,7 +626,7 @@ class TestPolWeightingWarning:
                                   np.asarray(weighted._data_tuples["amp"][1]))
 
     def test_debias_leaves_the_pol_data_alone(self, gauss_im_pol, observe):
-        # debias moves the data rather than the sigmas
+        # debias changes the data rather than the sigmas
         obs = observe(gauss_im_pol, seed=42)
         base = self._imager(obs, gauss_im_pol)
         base.init_imager()
@@ -644,7 +639,7 @@ class TestPolWeightingWarning:
                                   np.asarray(deb._data_tuples["amp"][0]))
 
     def test_the_snrcut_dict_offers_pol_keys(self, gauss_im_pol, observe):
-        # the Imager invites snrcut={'pvis': ...}, which is why the warning exists
+        # The Imager's snrcut dict has keys for the polarimetric terms
         obs = observe(gauss_im_pol, seed=42)
         imgr = self._imager(obs, gauss_im_pol)
         assert {"pvis", "m", "vvis"} <= set(imgr.snrcut_next)

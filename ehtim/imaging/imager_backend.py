@@ -1290,26 +1290,24 @@ def compute_regularizergrad_term(imvec_or_imarr, regname, mask, **kwargs):
 
 
 def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
-    """Warn when data weighting is set but the active polarimetric terms drop it.
+    """Warn if data weighting is set but the active polarimetric terms ignore it.
 
-    The polarimetric chisqdata leaves take the standard weighting kwargs so the
-    dispatcher can pass them uniformly, then use none of them. Imager builds `snrcut`
-    with keys for the polarimetric terms too, so asking for `snrcut={'pvis': 5}` looks
-    supported and silently does nothing.
+    The polarimetric chisqdata functions accept the weighting keywords but do not use
+    them, so a setting such as ``snrcut={'pvis': 5}`` has no effect.
 
     Parameters
     ----------
     dat_term_keys : iterable of str
         Names of the active data terms.
     data_weighting : DataWeighting
-        The weighting bundle being forwarded to the leaves.
+        Weighting settings passed to the chisqdata functions.
     """
     pol_terms = sorted(set(dat_term_keys) & set(DATATERMS_POL))
     if not pol_terms:
         return
 
-    # maxset, cp_uv_min and systematic_cphase_noise only reach closure leaves, and
-    # DATATERMS_POL has none
+    # maxset, cp_uv_min and systematic_cphase_noise only apply to closure terms, and there
+    # are no polarimetric closure terms
     ignored = []
     if any(data_weighting.snrcut.get(term, 0.) for term in pol_terms):
         ignored.append("snrcut")
@@ -1323,10 +1321,10 @@ def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
     if not ignored:
         return
 
-    # no stacklevel reaches user code from both Imager() and a direct backend call
+    # No single stacklevel points at user code for both Imager() and direct calls
     warnings.warn(
         f"{', '.join(ignored)} does not reach the polarimetric data terms {pol_terms}; "
-        f"only the Stokes-I terms use data weighting so far.",
+        f"data weighting only applies to the Stokes-I terms.",
         ehw.PolWeightingIgnoredWarning, stacklevel=2)
 
 
@@ -1335,8 +1333,8 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
     """Pre-compute (data, sigma, A) tuples for every (data-term, observation) pair.
 
     Dispatches to polutils.polchisqdata for polarimetric terms (in
-    DATATERMS_POL) and imutils.chisqdata for standard terms (in DATATERMS). Warns if the
-    weighting is set but the active polarimetric terms would drop it.
+    DATATERMS_POL) and imutils.chisqdata for standard terms (in DATATERMS). Warns if
+    data weighting is set but would be ignored by the polarimetric terms.
 
     Parameters
     ----------

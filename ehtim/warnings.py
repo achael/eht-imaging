@@ -59,12 +59,10 @@ class MixedPolUnpackNaNWarning(UserWarning):
 
 
 class PolWeightingIgnoredWarning(UserWarning):
-    """Emitted when data weighting is set but the active polarimetric terms drop it.
+    """Emitted when data weighting is set but the polarimetric terms ignore it.
 
-    ``chisqdata_pvis`` / ``chisqdata_m`` / ``chisqdata_vvis`` and their nfft variants
-    take the standard chisqdata kwargs so the dispatcher can pass them uniformly, but
-    they use none of them. An IP or IPV run therefore applies snrcut, debiasing,
-    systematic noise and uv-weighting to the Stokes-I terms only. Suppressible:
+    The polarimetric data terms (pvis, m, vvis) do not use snrcut, debias, systematic
+    noise or uv weighting, so these settings only affect the Stokes-I terms. Suppressible:
 
         warnings.filterwarnings(
             'ignore', category=ehtim.warnings.PolWeightingIgnoredWarning
