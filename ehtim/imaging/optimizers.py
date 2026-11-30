@@ -174,7 +174,7 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
     per step. `maxiter` caps the iteration count just like the same-named scipy
     option, and the tolerances stop it earlier once it has converged. The relative-change
     test must hold for `_FTOL_STEPS` consecutive steps, because L-BFGS often takes very
-    short steps right after a restart.
+    short steps at the start of a run, before it has a curvature estimate.
 
     `aux` carries the sharded data (None on a single device). It has to be a jit
     argument rather than a closure, because closing over sharded arrays makes jax
@@ -188,11 +188,11 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
         Whether `gt` uses a line search, which needs the current value and the loss.
     value_and_grad, loss : callable
         On-device objective. Both take `(x, aux)` when `aux` is given, otherwise `(x)`.
-    x0 : jax array
+    x0 : jax.Array
         Starting point, already placed on the device.
     optdict : dict
         Reads 'maxiter', 'gtol' and 'ftol'.
-    aux : optional
+    aux : pytree or None, optional
         Sharded data, passed to the jitted loop as an argument.
 
     Returns
@@ -246,11 +246,11 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
         success, status = False, 2
         message = "ABNORMAL: NON-FINITE OBJECTIVE OR GRADIENT"
     elif gnorm <= gtol or gnorm_loop <= gtol:
-        # The loop checks the gradient before its last step, so accept a stop there too
+        # The loop tests the gradient from before its last step; a pass there also counts
         success, status = True, 0
         message = "CONVERGENCE: GRADIENT NORM <= GTOL"
     elif int(nsmall) >= _FTOL_STEPS:
-        # Kept separate from the gtol branch: a long stall with a large gradient also ends here
+        # The value changed by less than ftol for _FTOL_STEPS steps in a row
         success, status = True, 0
         message = "CONVERGENCE: RELATIVE REDUCTION OF F <= FTOL"
     else:

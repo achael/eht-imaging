@@ -142,7 +142,7 @@ def test_unknown_optimizer_raises(make_opt_imager):
 
 
 # ============================== what the optax path reports ==============================
-# Check the OptimizeResult returned by the optax driver, using small quadratic objectives.
+# Check the OptimizeResult returned by the optax driver, using small toy objectives.
 OPTDICT = {"maxiter": 1, "ftol": 1e-12, "gtol": 1e-12, "maxcor": NHIST, "maxls": MAXLS}
 
 
