@@ -398,11 +398,8 @@ class TestObsLastVsObslistLast:
 # ---------------------------------------------------------------------------
 # Data-product staleness
 # ---------------------------------------------------------------------------
-# Imager.__init__ builds the data products immediately, so every later change has to be
-# noticed or the run silently uses data built for different settings. Two ways that
-# failed: check_params returned early before the first make_image, so anything assigned
-# as an attribute was ignored, and it never compared several settings that do feed the
-# products (clipfloor, maxset, ttype, the Fourier-grid params).
+# Imager.__init__ builds the data products right away, so any later change to a setting
+# that feeds them has to be noticed, or the run uses data built for other settings.
 
 
 # this observation is a bright point source: the lowest amplitude SNR is about 286, so a
@@ -512,9 +509,8 @@ class TestNothingIsRecomputedWithoutCause:
         assert imgr._data_tuples["amp"][0] is before
 
     def test_a_polarimetric_run_does_not_rebuild_every_call(self):
-        # make_image reassigns prior_next through switch_polrep on every polarimetric
-        # call, and that copies even when the polrep already matches. Keying the prior by
-        # identity rebuilt the Fourier operators on every single call.
+        # make_image copies prior_next on every polarimetric call, so keying the prior by
+        # identity rebuilt the Fourier operators every time
         imgr = _staleness_imager(data_term={"pvis": 1}, reg_term={"hw": 1}, pol="P",
                                  transform=["log", "mcv"])
         imgr.make_image(show_updates=False)

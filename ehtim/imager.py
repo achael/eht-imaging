@@ -645,10 +645,8 @@ class Imager:
             self.freq_list,
         )
 
-        # Determine if we need to recompute the saved imager parameters on the next imager run.
-        # This compares against the settings the products were built with rather than against
-        # the last run, so it also catches attributes assigned before the first make_image.
-        # The history comparisons below stay for the diagnostics they print.
+        # compare against the settings the products were built with, so attributes set before
+        # the first make_image count too; the history checks below stay for their messages
         self._mark_stale_if_settings_changed()
 
         if self.nruns == 0:
@@ -879,10 +877,8 @@ class Imager:
             systematic_noise=(dict(weighting.systematic_noise)
                               if isinstance(weighting.systematic_noise, dict)
                               else weighting.systematic_noise))
-        # key the prior by value, not identity: make_image reassigns it through
-        # switch_polrep on every polarimetric call, and that copies even when the polrep
-        # already matches, so identity would rebuild the operators every run. Only the
-        # geometry and the embed mask reach the data products.
+        # key the prior by value: make_image copies it on every polarimetric call, and only its
+        # geometry and embed mask reach the data products
         prior_key = (self.prior_next.xdim, self.prior_next.ydim, self.prior_next.psize,
                      self.prior_next.pulse,
                      (np.asarray(self.prior_next.imvec) > self.clipfloor_next).tobytes())
