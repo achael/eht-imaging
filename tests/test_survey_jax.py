@@ -152,7 +152,7 @@ def test_survey_maxcor_sizes_the_optimizer_state(name):
         st = gt.init(jnp.zeros(4096, dtype=jnp.float64))
         return sum(np.asarray(x).nbytes for x in jax.tree_util.tree_leaves(st))
 
-    # The L-BFGS state holds about 2m+3 vectors, so m=50 must use more memory than m=5
+    # The L-BFGS state holds about 2m+3 vectors, so m=50 must use over 4 times the memory of m=5
     small, large = state_bytes(5), state_bytes(50)
     assert large > 4 * small, (
         f"maxcor should size the state through resolve_optax: "

@@ -143,7 +143,7 @@ def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im, freqs):
 
 
 def _naive_host_stack(per, nf_pad, fill):
-    """Stack the channels the old way, as a reference for the values."""
+    """Stack the channels on the host with numpy, as a reference for the values."""
     first = np.asarray(per[0])
     out = np.full((nf_pad,) + first.shape, fill, dtype=first.dtype)
     for i, a in enumerate(per):
@@ -210,7 +210,7 @@ def test_stack_channels_matches_the_host_stack_across_a_real_mesh(ndev, n_real, 
 
 @requires_2gpu
 def test_stack_channels_does_not_spike_one_device():
-    """The per-shard build lowers peak device memory; host memory is unchanged."""
+    """The per-shard build lowers peak memory on device 0."""
     import jax.numpy as jnp
     from jax.sharding import Mesh, NamedSharding
     from jax.sharding import PartitionSpec as P
@@ -237,7 +237,7 @@ def test_stack_channels_does_not_spike_one_device():
     old = peak_after(lambda: jax.device_put(jnp.asarray(naive_stack), sh))
     assert old > 1.5 * share, (
         f"expected the naive build to overshoot device 0's {share/2**20:.0f} MiB "
-        f"share; got {old/2**20:.0f} MiB -- the premise no longer holds")
+        f"share; got {old/2**20:.0f} MiB, so this test no longer measures anything")
     assert new < 0.7 * old, (
         f"device 0 peak: naive {old/2**20:.0f} MiB, sharded build "
         f"{new/2**20:.0f} MiB ({new/old:.2f}x)")
