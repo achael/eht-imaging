@@ -3472,7 +3472,7 @@ def embed(imvec, mask, clipfloor=0., randomfloor=False):
     mbool = mask.astype(bool)
     on = mbool.nonzero()[0]
     off = (~mbool).nonzero()[0]
-    if randomfloor:  # scales clipfloor, so still zero at the default clipfloor=0
+    if randomfloor:  # zero when clipfloor is 0, the default
         floor = clipfloor * np.abs(np.random.default_rng(_FLOOR_SEED).normal(size=len(off)))
     else:
         floor = np.full(len(off), clipfloor)

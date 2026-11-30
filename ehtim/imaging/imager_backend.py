@@ -68,8 +68,8 @@ JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 MEANPOL_INIT = 0.2     # mean polarization fraction
 SIGMAPOL_INIT = 1.e-2  # perturbation scale
 
-# randomfloor for the regularizers' mask embedding under fast/nfft. The random fill is
-# clipfloor * |N(0,1)| and these calls leave clipfloor at 0, so it fills zeros either way.
+# randomfloor for embedding masked images in the regularizers (fast/nfft only); it has no
+# effect here because these calls leave clipfloor at 0
 EMBED_RANDOMFLOOR = True
 
 # `logamp` aliases `amp` (same data product). Pol dtypes have no `fast`.
@@ -334,9 +334,9 @@ class ImagerConfig(NamedTuple):
       Transform type : ttype
       Multifrequency : mf, mf_config (nested MfConfig)
 
-    JAX note: the string leaves (pol, ttype, transforms) cannot be traced, so jit a
-    function that takes a config with ``static_argnames=('config',)``. Static
-    arguments must be hashable and ``transforms`` is an array, so pass
+    JAX note: the config holds strings, which jax cannot trace, so pass it as a static
+    argument when jitting (``static_argnames=('config',)``). Static arguments must be
+    hashable, so convert ``transforms`` (an array) first:
     ``config._replace(transforms=tuple(config.transforms))``.
     """
     pol: str                       # imager polarization mode ('I', 'IP', 'IV', 'IPV', 'QU', ...)
@@ -1249,8 +1249,8 @@ def compute_regularizer_term(imvec_or_imarr, regname, mask, **kwargs):
     Returns
     -------
     float
-        Penalty value: larger is worse, and the objective adds ``weight * value``.
-        Each leaf sets its own sign (``reg_gs`` negates the Gull-Skilling entropy).
+        Penalty value; larger is worse. The objective adds ``weight * value``. Each
+        regularizer sets its own sign (``reg_gs`` returns the negated Gull-Skilling entropy).
     """
     if regname not in _REGULARIZER_DISPATCH:
         raise Exception(f"regularizer term {regname} not recognized!")
@@ -1915,10 +1915,10 @@ def compute_objective(imvec, initvec, config,
 
     Notes
     -----
-    On jax this function is differentiable as written: ``make_value_and_grad_jax``
-    takes ``jax.value_and_grad`` of it for ``use_jax`` and the optax optimizers. The
-    sharded path builds its own loss in ``sharding.py``, and the numpy path uses the
-    analytic ``compute_objective_grad``.
+    On jax, ``make_value_and_grad_jax`` differentiates this function with
+    ``jax.value_and_grad``; ``use_jax`` and the optax optimizers use that. The sharded path
+    builds its own loss in ``sharding.py``, and the numpy path uses the analytic gradient
+    ``compute_objective_grad``.
     """
     transforms = config.transforms
 

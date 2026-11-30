@@ -456,7 +456,7 @@ class Imager:
                optimizer: which minimizer to run. None (default) or 'lbfgs'/'scipy' uses
                    scipy L-BFGS-B; an optax name ('optax-lbfgs', 'optax-lbfgs-bt', 'adam',
                    ...) or an optax GradientTransformation runs on device; any other
-                   callable is invoked as
+                   callable is called as
                    optimizer(value_and_grad, x0, maxiter=, tol=, callback=) and must
                    return a scipy OptimizeResult-like object with .x and .fun
                shard (bool): split the data term across several GPUs. Requires an optax

@@ -229,7 +229,7 @@ def mcv(imarr):
     """
 
     xp = array_namespace(imarr)
-    vfrac = imarr[3] # when using this transform, transformed imarr[3] is the fixed vfrac=\rho sin(\psi)
+    vfrac = imarr[3] # with this transform, imarr[3] holds vfrac = \rho sin(\psi)
     mfrac_max = 1-xp.abs(vfrac)
 
     # transformed imarr[1] is m' --> the transformed mfrac = \rho cos(\psi)
