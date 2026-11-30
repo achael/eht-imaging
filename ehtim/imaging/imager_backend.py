@@ -332,16 +332,10 @@ class ImagerConfig(NamedTuple):
       Transform type : ttype
       Multifrequency : mf, mf_config (nested MfConfig)
 
-    JAX note: this bundle is a *static* pytree, not a traced one. The string
-    leaves (pol, ttype, transform names) and the dict leaf in the sibling
-    DataWeighting bundle (snrcut) aren't valid JAX traceable values, so when
-    jitting a backend function that takes a config, mark it static:
-    ``jax.jit(fn, static_argnames=('config',))``.
-
-    A static argument has to be hashable, and this one is not as built:
-    ``transforms`` is a list. Convert it first, e.g.
-    ``config._replace(transforms=tuple(config.transforms))``, or jit will raise
-    ``unhashable type: 'list'``.
+    JAX note: the string leaves (pol, ttype, transforms) cannot be traced, so jit a
+    function that takes a config with ``static_argnames=('config',)``. Static
+    arguments must be hashable and ``transforms`` is a list, so pass
+    ``config._replace(transforms=tuple(config.transforms))``.
     """
     pol: str                       # imager polarization mode ('I', 'IP', 'IV', 'IPV', 'QU', ...)
     transforms: Sequence[str]      # bounded-value transform stack applied to imcur (e.g. ['log', 'mcv'])
@@ -1226,10 +1220,8 @@ def compute_regularizer_term(imvec_or_imarr, regname, mask, **kwargs):
     Returns
     -------
     float
-        Regularizer value as a penalty: larger means a worse image. The objective
-        adds ``weight * value`` and minimizes, so each leaf arranges its own sign
-        to that convention (most return a positive sum directly; ``reg_gs`` negates
-        an entropy that is otherwise maximized).
+        Penalty value: larger is worse, and the objective adds ``weight * value``.
+        Each leaf sets its own sign (``reg_gs`` negates the Gull-Skilling entropy).
     """
     if regname not in _REGULARIZER_DISPATCH:
         raise Exception(f"regularizer term {regname} not recognized!")
@@ -1894,11 +1886,10 @@ def compute_objective(imvec, initvec, config,
 
     Notes
     -----
-    The chi^2 and regularizer value kernels are backend-agnostic, so on the jax
-    backend this function is differentiable as it stands: ``make_value_and_grad_jax``
-    builds ``jax.grad`` of it and is what the ``use_jax`` and sharded paths run.
-    ``compute_objective_grad`` remains the analytic gradient used by the numpy path,
-    and the two agree to within finite-difference tolerance.
+    On jax this function is differentiable as written: ``make_value_and_grad_jax``
+    takes ``jax.value_and_grad`` of it for ``use_jax`` and the optax optimizers. The
+    sharded path builds its own loss in ``sharding.py``, and the numpy path uses the
+    analytic ``compute_objective_grad``.
     """
     transforms = config.transforms
 

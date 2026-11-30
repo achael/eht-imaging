@@ -1,15 +1,12 @@
 """NumPy / JAX array-module dispatch for the imaging kernels.
 
-Kernels pick their array module from their *inputs* (``array_namespace``
-dispatches on whether an argument is a ``jax.Array``), so they stay
-single-sourced and jit-safe. That dispatch is what decides where the maths runs:
-pass jax arrays and the kernel runs on jax.
+Kernels pick their array module from their inputs (``array_namespace``), so they
+stay single-sourced and jit-safe: pass jax arrays and the kernel runs on jax.
 
-``set_backend`` does not route anything. Its only side effect is enabling
-``jax_enable_x64`` when called with "jax"; the recorded name is readable via
-``get_backend`` but no kernel consults it. Use it to turn on double precision
-before building jax inputs, not as a switch. JAX is imported lazily when
-selected; install it with the ``[dev]`` (CPU) or ``[gpu]`` (CUDA) extra.
+``set_backend`` does not route anything. Its only effect is that "jax" turns on
+``jax_enable_x64``; ``get_backend`` reports the name, but no kernel reads it. JAX
+is imported lazily when selected; install it with the ``[dev]`` (CPU) or ``[gpu]``
+(CUDA) extra.
 """
 import contextlib
 import importlib.util
