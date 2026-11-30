@@ -201,3 +201,40 @@ class TestContPlotter:
         expected = (-pov_x_mas / 2., pov_x_mas / 2.,
                     -pov_y_mas / 2., pov_y_mas / 2.)
         assert captured["extent"] == pytest.approx(expected, rel=1e-12)
+
+
+class _StopAtMinimize(Exception):
+    pass
+
+
+@pytest.fixture
+def captured_objective(monkeypatch):
+    """Stop the dynamical imagers at the optimizer and keep what they pass it."""
+    captured = {}
+
+    def fake_minimize(fun, x0, jac=None, **kwargs):
+        captured.update(fun=fun, jac=jac, x0=x0)
+        raise _StopAtMinimize
+
+    monkeypatch.setattr(di.opt, "minimize", fake_minimize)
+    return captured
+
+
+class TestDynamicalImagers:
+    """The dynamical imagers set up their objective with default settings."""
+
+    def test_minimal_runs_with_default_data_terms(self, obs_direct, gauss_prior,
+                                                  captured_objective):
+        with pytest.raises(_StopAtMinimize):
+            di.dynamical_imaging_minimal([obs_direct, obs_direct],
+                                         [gauss_prior, gauss_prior], gauss_prior,
+                                         ttype="direct")
+        assert np.isfinite(captured_objective["fun"](captured_objective["x0"]))
+
+    def test_multifreq_runs_with_default_data_terms(self, obs_direct, gauss_prior,
+                                                    captured_objective):
+        with pytest.raises(_StopAtMinimize):
+            di.multifreq_dynamical_imaging([[obs_direct, obs_direct]] * 2,
+                                           [[gauss_prior, gauss_prior]] * 2,
+                                           gauss_prior, ttype="direct")
+        assert np.isfinite(captured_objective["fun"](captured_objective["x0"]))
