@@ -533,11 +533,7 @@ def _assert_state_matches_imager(state, imgr):
 class TestPolWeightingWarning:
     """Data weighting reaches the Stokes-I terms only, and compute_data_tuples says so.
 
-    The polarimetric chisqdata leaves take the standard weighting kwargs so the dispatcher
-    can pass them uniformly, then use none of them. Imager builds `snrcut` with keys for
-    the polarimetric terms too, so `snrcut={'pvis': 5}` looks supported and does nothing.
-    Weighting the polarimetric data would move every polarimetric result, so it is a
-    separate change; these pin the warning and the gap it describes.
+    Weighting the polarimetric data is a separate change; these pin the warning and the gap.
     """
 
     # each polarimetric term drops the weighting identically, so all three are exercised:

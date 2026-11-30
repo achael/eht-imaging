@@ -1343,9 +1343,7 @@ def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
 
     Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
     unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
-    Nothing here honours them: the sigmas come straight from the observation, so an
-    imaging run weights its Stokes-I terms and leaves the polarimetric ones alone.
-    compute_data_tuples warns when that gap would bite.
+    None of them are applied; compute_data_tuples warns when one is set.
     """
 
     data_arr = Obsdata.unpack(['u','v','pvis','psigma'], conj=True)
@@ -1359,8 +1357,8 @@ def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
 def chisqdata_pvis_nfft(Obsdata, Prior, **kwargs):
     """Return the visibilities, sigmas, and nfft plan for an observation.
 
-    Like the direct variant, this accepts and ignores the standard weighting kwargs: the
-    sigmas come straight from the observation. compute_data_tuples warns when that bites.
+    Like the direct variant, it ignores the weighting kwargs; compute_data_tuples warns when
+    one is set.
     """
 
     # unpack keyword args
@@ -1389,9 +1387,7 @@ def chisqdata_m(Obsdata, Prior, mask, **kwargs):
 
     Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
     unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
-    Nothing here honours them: the sigmas come straight from the observation, so an
-    imaging run weights its Stokes-I terms and leaves the polarimetric ones alone.
-    compute_data_tuples warns when that gap would bite.
+    None of them are applied; compute_data_tuples warns when one is set.
     """
 
     mdata = Obsdata.unpack(['u','v','m','msigma'], conj=True)
@@ -1405,8 +1401,8 @@ def chisqdata_m(Obsdata, Prior, mask, **kwargs):
 def chisqdata_m_nfft(Obsdata, Prior, **kwargs):
     """Return the pol ratios, sigmas, and nfft plan for an observation.
 
-    Like the direct variant, this accepts and ignores the standard weighting kwargs: the
-    sigmas come straight from the observation. compute_data_tuples warns when that bites.
+    Like the direct variant, it ignores the weighting kwargs; compute_data_tuples warns when
+    one is set.
     """
 
     # unpack keyword args
@@ -1435,9 +1431,7 @@ def chisqdata_vvis(Obsdata, Prior, mask, **kwargs):
 
     Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
     unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
-    Nothing here honours them: the sigmas come straight from the observation, so an
-    imaging run weights its Stokes-I terms and leaves the polarimetric ones alone.
-    compute_data_tuples warns when that gap would bite.
+    None of them are applied; compute_data_tuples warns when one is set.
     """
 
     data_arr = Obsdata.unpack(['u','v','vvis','vsigma'], conj=False)
@@ -1451,8 +1445,8 @@ def chisqdata_vvis(Obsdata, Prior, mask, **kwargs):
 def chisqdata_vvis_nfft(Obsdata, Prior, **kwargs):
     """Return the visibilities, sigmas, and nfft plan for an observation.
 
-    Like the direct variant, this accepts and ignores the standard weighting kwargs: the
-    sigmas come straight from the observation. compute_data_tuples warns when that bites.
+    Like the direct variant, it ignores the weighting kwargs; compute_data_tuples warns when
+    one is set.
     """
 
     # unpack keyword args
