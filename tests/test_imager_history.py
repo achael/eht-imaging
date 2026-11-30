@@ -486,7 +486,7 @@ class TestSettingsAppliedAfterConstruction:
     def test_a_fourier_grid_change_is_noticed(self):
         imgr = _staleness_imager(ttype="nfft")
         imgr.make_image(show_updates=False)
-        imgr._nfft_eps = 1e-6
+        imgr._nfft_eps = imgr._nfft_eps / 10
         imgr.check_params()
         assert imgr._change_imgr_params
 
