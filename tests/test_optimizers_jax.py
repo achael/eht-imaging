@@ -23,9 +23,8 @@ from ehtim.imaging.optimizers import (
     run_optimizer,
 )
 
-# No module-level jax mark: most of this file is the scipy dispatch, which needs neither
-# jax nor optax, and CI deselects the jax mark. The tests that really do reach jax (every
-# optax one, since optax imports it) carry the mark individually.
+# No module-level jax mark: most tests here only need scipy. Tests that use jax or optax are
+# marked individually.
 optax = pytest.importorskip("optax")
 
 VALUE_RTOL = 1e-9
@@ -98,10 +97,7 @@ def test_device_vg_matches_host(make_opt_imager):
 
 
 # ============================== scipy path (default unchanged) ==============================
-# every scipy method the dispatcher accepts, and the options it should end up with. The
-# imager always passes maxiter/ftol/gtol/maxcor/maxls, and scipy only *warns* about keys a
-# method does not know, so an unfiltered optdict silently disables the stopping rule the
-# caller asked for: TNC drops maxiter and runs uncapped, Newton-CG drops both tolerances.
+# Each scipy method the dispatcher accepts, and the options it should receive
 SCIPY_METHOD_CASES = [
     ("lbfgs", "L-BFGS-B"), ("l-bfgs-b", "L-BFGS-B"), ("scipy", "L-BFGS-B"),
     ("scipy-lbfgs", "L-BFGS-B"), ("bfgs", "BFGS"), ("cg", "CG"),
@@ -118,7 +114,7 @@ def test_every_scipy_alias_maps_to_its_method(name, method):
 
 
 def test_a_new_optimizer_can_be_registered_without_editing_the_module():
-    # the point of the registry: a caller adds a backend rather than a branch
+    # A caller can register a new backend
     from ehtim.imaging.optimizers import (
         _BACKENDS,
         OptimizerBackend,
@@ -184,15 +180,14 @@ def test_registering_a_non_backend_is_refused():
 
 
 def test_a_scipy_backend_needs_an_option_table():
-    # ScipyBackend is public, so a method with no table would otherwise fail deep inside
-    # _scipy_options with a bare KeyError
+    # An unknown method should fail with a clear error when the backend is created
     from ehtim.imaging.optimizers import ScipyBackend
     with pytest.raises(ValueError, match="no option table"):
         ScipyBackend("Powell")
 
 
 def test_the_callback_is_forwarded_to_scipy(make_opt_imager):
-    # make_image drives its progress display through this; dropping it is silent
+    # make_image uses the callback for its progress display
     imgr = make_opt_imager()
     imgr.check_params()
     imgr.check_limits()
@@ -205,7 +200,7 @@ def test_the_callback_is_forwarded_to_scipy(make_opt_imager):
 
 
 def test_the_memory_guard_fires_through_the_backend(monkeypatch):
-    # calling the helper directly would still pass if ScipyBackend forgot to call it
+    # Go through ScipyBackend so the test fails if it stops calling the check
     import ehtim.imaging.optimizers as opt_mod
 
     def spy(fun, x0, **kwargs):
@@ -235,17 +230,14 @@ def test_each_optimizer_shape_routes_to_its_backend(optimizer, kind):
 
 @pytest.mark.parametrize("name,method", SCIPY_METHOD_CASES, ids=SCIPY_METHOD_IDS)
 def test_no_option_is_silently_dropped(make_opt_imager, name, method):
-    # scipy raises RuntimeWarning for options a method does not read. Running with
-    # warnings as errors is what pins that the filter is right; without the filter this
-    # fails for every method except L-BFGS-B.
+    # scipy warns about options a method does not read, so no warning means the filter is right
     from ehtim.imaging.optimizers import _scipy_options
     optdict = {"maxiter": 2, "ftol": 1e-6, "gtol": 1e-6, "maxcor": NHIST, "maxls": MAXLS}
     imgr = make_opt_imager()
     imgr.check_params()
     imgr.check_limits()
     imgr.init_imager()
-    # record with "always" rather than raising on the first: Python dedups warnings per
-    # location, so a raising filter would only fire for whichever method ran first
+    # Use "always": Python shows a warning once per location, so later methods would be missed
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         scipy.optimize.minimize(imgr.objfunc, imgr._init_vec, method=method,
@@ -265,10 +257,7 @@ def _toy_quadratic_grad(x):
 
 @pytest.mark.parametrize("method", sorted(_METHOD_OPTS_KEYS))
 def test_every_omitted_option_really_is_unknown_to_the_method(method):
-    # the other half of test_no_option_is_silently_dropped, which can only catch keys
-    # scipy does not know. This catches the opposite and more dangerous direction: a key
-    # scipy DOES read that the table drops, silently disabling a stopping rule. Four of
-    # the six table entries could be corrupted without failing anything before this.
+    # The table must not drop an option that scipy does read for that method
     from ehtim.imaging.optimizers import _METHOD_OPTS
     optdict = {"maxiter": 2, "ftol": 1e-6, "gtol": 1e-6, "maxcor": NHIST, "maxls": MAXLS}
     for key, value in optdict.items():
@@ -283,7 +272,7 @@ def test_every_omitted_option_really_is_unknown_to_the_method(method):
 
 
 def test_tnc_gets_an_evaluation_cap_and_newton_cg_a_tolerance():
-    # both rename rather than drop: TNC counts evaluations, Newton-CG takes only xtol
+    # TNC caps evaluations and Newton-CG's only tolerance is xtol, so both get renamed options
     from ehtim.imaging.optimizers import _scipy_options
     optdict = {"maxiter": 7, "ftol": 1e-5, "gtol": 1e-6, "maxcor": 50, "maxls": 40}
     assert _scipy_options("TNC", optdict)["maxfun"] == 7
@@ -294,9 +283,7 @@ def test_tnc_gets_an_evaluation_cap_and_newton_cg_a_tolerance():
 
 @pytest.mark.parametrize("name,method", SCIPY_METHOD_CASES, ids=SCIPY_METHOD_IDS)
 def test_the_requested_method_reaches_scipy(monkeypatch, name, method):
-    # every method reduces the objective, so "it converged" cannot tell them apart: a
-    # dispatcher that ignored the request and always ran L-BFGS-B would pass every other
-    # test in this file. Watch the argument instead.
+    # Check the method scipy receives, since every method lowers the objective
     import ehtim.imaging.optimizers as opt_mod
     seen = {}
 
@@ -328,11 +315,9 @@ def test_the_other_methods_reduce_the_objective(make_opt_imager, name):
 
 
 def test_bfgs_warns_when_the_dense_hessian_is_large(make_opt_imager):
-    # a 128x128 image needs 2 GiB for the inverse Hessian alone, and scipy holds
-    # several matrices that size at once, so peak runs several times higher
+    # 128x128 pixels means a 2 GiB inverse Hessian, above the 1 GiB threshold
     from ehtim.imaging.optimizers import _warn_if_bfgs_hessian_is_large
-    # UserWarning, not ResourceWarning: python ignores that category by default, so the
-    # user would never have seen it
+    # UserWarning, because Python hides ResourceWarning by default
     with pytest.warns(UserWarning, match="dense"):
         _warn_if_bfgs_hessian_is_large("BFGS", 128 * 128)
     with warnings.catch_warnings():
@@ -345,7 +330,7 @@ def test_bfgs_warns_when_the_dense_hessian_is_large(make_opt_imager):
 @pytest.mark.parametrize("name", ["adam", "adamw", "sgd", "rmsprop", "optax-lbfgs",
                                   "optax-lbfgs-bt"])
 def test_each_optax_name_reaches_resolve_optax_with_its_own_spec(monkeypatch, name):
-    # a backend that ignored self.spec and always built adam would pass everything else
+    # Each optax name must reach resolve_optax unchanged
     import ehtim.imaging.optimizers as opt_mod
     seen = {}
 
@@ -364,7 +349,7 @@ def test_each_optax_name_reaches_resolve_optax_with_its_own_spec(monkeypatch, na
 
 @pytest.mark.jax
 def test_resolve_optax_names_the_valid_optimizers():
-    # reachable through run_survey_gpu's optimizer kwarg, where it used to be a bare KeyError
+    # Also reachable through run_survey_gpu's optimizer argument
     from ehtim.imaging.optimizers import resolve_optax
     with pytest.raises(ValueError, match="unknown optax optimizer"):
         resolve_optax("lbfgs", {"maxcor": 50, "maxls": 40})

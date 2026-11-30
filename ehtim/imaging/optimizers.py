@@ -15,19 +15,16 @@ import scipy.optimize
 # classify_optimizer can route the names without importing optax.
 _OPTAX_NAMES = frozenset({"optax-lbfgs", "optax-lbfgs-bt", "adam", "adamw", "sgd", "rmsprop"})
 
-# Accepted optimizer names mapped to the scipy method they select. The imaging problem is
-# unconstrained (positivity comes from the log transform, pol fractions from mcv), so
-# L-BFGS-B is used as plain L-BFGS and the gradient-based unconstrained methods drop in.
+# Optimizer names and the scipy method each selects. The problem is unconstrained (the log
+# and mcv transforms keep values in range), so the unconstrained scipy methods work directly.
 _SCIPY_METHODS = {
     "lbfgs": "L-BFGS-B", "l-bfgs-b": "L-BFGS-B", "scipy": "L-BFGS-B",
     "scipy-lbfgs": "L-BFGS-B", "bfgs": "BFGS", "cg": "CG",
     "newton-cg": "Newton-CG", "tnc": "TNC", "slsqp": "SLSQP",
 }
 
-# Which of the imager's option keys each method actually reads. Hand-written rather than
-# introspected, because scipy's per-method option lists are private. Passing a key a method
-# does not know is not an error: scipy warns and drops it, which silently disables the
-# stopping rule the caller asked for. TNC is the worst of these, dropping maxiter.
+# Options each scipy method reads. scipy only warns about options a method does not use and
+# then ignores them, which would quietly drop a stopping rule, so each method gets only its own.
 _METHOD_OPTS = {
     "L-BFGS-B": {"maxiter", "ftol", "gtol", "maxcor", "maxls"},
     "BFGS": {"maxiter", "gtol"},
@@ -37,15 +34,14 @@ _METHOD_OPTS = {
     "SLSQP": {"maxiter", "ftol"},
 }
 
-# BFGS carries a dense N x N inverse Hessian, and scipy builds several N x N temporaries
-# per iteration on top of it, so peak memory runs 4-6x the matrix itself: measured about
-# 8 GiB at a 128x128 image. Warn once the matrix alone passes 1 GiB.
+# BFGS keeps a dense N x N inverse Hessian and scipy makes several temporaries of that size,
+# so warn once the matrix alone passes 1 GiB
 _BFGS_DENSE_WARN_BYTES = 1 << 30
 _BFGS_PEAK_FACTOR = 5
 
 
 def _scipy_options(method, optdict):
-    """Keep only the options `method` reads, translating where its knob differs.
+    """Return the options that `method` reads, renamed where the method uses another name.
 
     Parameters
     ----------
@@ -57,18 +53,18 @@ def _scipy_options(method, optdict):
     Returns
     -------
     dict
-        Options safe to hand to this method.
+        Options for this method.
     """
     opts = {k: v for k, v in optdict.items() if k in _METHOD_OPTS[method]}
     if method == "TNC" and "maxiter" in optdict:
         opts["maxfun"] = optdict["maxiter"]     # TNC caps evaluations, not iterations
     if method == "Newton-CG" and "ftol" in optdict:
-        opts["xtol"] = optdict["ftol"]          # its only tolerance
+        opts["xtol"] = optdict["ftol"]          # Newton-CG's only tolerance
     return opts
 
 
 def _warn_if_bfgs_hessian_is_large(method, n, stacklevel=4):
-    """Warn before BFGS allocates a dense inverse Hessian that will not fit.
+    """Warn if BFGS would allocate a very large dense inverse Hessian.
 
     Parameters
     ----------
@@ -84,26 +80,25 @@ def _warn_if_bfgs_hessian_is_large(method, n, stacklevel=4):
     nbytes = 8 * n * n
     if nbytes > _BFGS_DENSE_WARN_BYTES:
         warnings.warn(
-            f"BFGS stores a dense {n} x {n} inverse Hessian, {nbytes / 2**30:.1f} GiB for "
-            f"this image, and scipy holds several matrices that size at once, so expect "
-            f"nearer {_BFGS_PEAK_FACTOR * nbytes / 2**30:.0f} GiB peak. Use "
-            f"optimizer='lbfgs' unless you have the memory for it.",
+            f"BFGS stores a dense {n} x {n} inverse Hessian ({nbytes / 2**30:.1f} GiB) and "
+            f"needs several times that at peak (about "
+            f"{_BFGS_PEAK_FACTOR * nbytes / 2**30:.0f} GiB); use optimizer='lbfgs' unless "
+            f"you have that much memory.",
             UserWarning, stacklevel=stacklevel)
 
 
 # -----------------------------------------------------------------------------
 # Optimizer backends
 # -----------------------------------------------------------------------------
-# One class per way of driving the objective, and a name -> backend registry. Adding an
-# optimizer is a registration rather than another branch, and `register_optimizer` lets a
-# caller add one without editing this module.
+# Optimizer backends and the name -> backend registry; `register_optimizer` adds new names
+# without editing this module.
 
 
 class OptimizerBackend:
-    """One way of driving the imaging objective.
+    """Base class for the ways of minimizing the imaging objective.
 
     Subclasses implement `run`. `kind` tells `Imager.make_image` which objective to build:
-    an 'optax' backend wants the on-device one, the others want host callables.
+    'optax' backends use the on-device objective, the others use host functions.
     """
 
     kind = "callable"
@@ -120,7 +115,7 @@ class OptimizerBackend:
         x0 : numpy.ndarray
             Initial solver vector.
         optdict : dict
-            maxiter, ftol, gtol, maxcor, maxls.
+            Stopping and memory options: maxiter, ftol, gtol, maxcor, maxls.
         callback : callable or None
             Called with the current x each iteration, host backends only.
         device : optional
@@ -134,7 +129,7 @@ class OptimizerBackend:
 
 
 class ScipyBackend(OptimizerBackend):
-    """A `scipy.optimize.minimize` method, with its options filtered to what it reads."""
+    """A `scipy.optimize.minimize` method, given only the options it reads."""
 
     kind = "scipy"
 
@@ -153,7 +148,7 @@ class ScipyBackend(OptimizerBackend):
 
 
 class OptaxBackend(OptimizerBackend):
-    """An optax optimizer, running the whole solve on device with no host round trip."""
+    """An optax optimizer that runs the whole solve on the device."""
 
     kind = "optax"
 
@@ -168,7 +163,7 @@ class OptaxBackend(OptimizerBackend):
 
 
 class CallableBackend(OptimizerBackend):
-    """The escape hatch: a user callable taking `(value_and_grad, x0, maxiter, tol)`."""
+    """A user-supplied optimizer, called as ``fn(value_and_grad, x0, maxiter=, tol=, callback=)``."""
 
     kind = "callable"
 
@@ -180,8 +175,7 @@ class CallableBackend(OptimizerBackend):
         if jac is True:
             value_and_grad = fun               # fun already returns (value, grad)
         elif jac is None:
-            # no analytic gradient (grads=False); the scipy path would finite-difference
-            # here, so hand the user None and let their optimizer decide
+            # No analytic gradient (grads=False): pass None and let the optimizer decide
             def value_and_grad(x):
                 return fun(x), None
         else:
@@ -195,7 +189,7 @@ _BACKENDS = {}
 
 
 def register_optimizer(name, backend):
-    """Make `name` usable as `Imager(optimizer=name)`.
+    """Register `backend` under `name`, so it can be used as ``Imager(optimizer=name)``.
 
     Parameters
     ----------
@@ -229,6 +223,7 @@ def resolve_backend(optimizer):
     Returns
     -------
     OptimizerBackend
+        The backend that runs this optimizer.
     """
     if optimizer is None:
         return _BACKENDS["scipy"]
@@ -249,8 +244,7 @@ def resolve_backend(optimizer):
 def classify_optimizer(optimizer):
     """Return the path that handles `optimizer`: 'scipy', 'optax', or 'callable'.
 
-    `Imager.make_image` uses this to decide which objective builder to construct, since
-    the optax backends want the on-device one.
+    ``Imager.make_image`` uses this to choose between the on-device and host objectives.
     """
     return resolve_backend(optimizer).kind
 
@@ -258,11 +252,10 @@ def classify_optimizer(optimizer):
 def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=None):
     """Minimize the imaging objective with whichever optimizer the caller picked.
 
-    The objective arrives as a builder rather than ready-made because the backends need
-    different things from it: the host ones want plain numpy callables, the on-device ones
-    want device arrays and a jax value_and_grad. The caller passes the builder matching the
-    path `classify_optimizer` reported, and each backend calls it with the signature it
-    expects, so a mismatch fails immediately.
+    The objective is passed as a builder because backends need it in different forms: host
+    backends want numpy functions, on-device backends want device arrays and a jax
+    value_and_grad. Pass the builder that matches `classify_optimizer`; a mismatch fails
+    immediately.
 
     Parameters
     ----------
@@ -286,7 +279,7 @@ def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=N
     Returns
     -------
     scipy.optimize.OptimizeResult
-        Whatever the backend, so callers read `.x` and `.fun` the same way.
+        Same type for every backend, so callers read ``.x`` and ``.fun`` the same way.
     """
     return resolve_backend(optimizer).run(build_loss, x0, optdict, callback, device)
 
