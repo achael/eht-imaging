@@ -38,6 +38,19 @@ def test_load_obs_uvfits_speedups_matches_default(path, polrep):
     np.testing.assert_array_equal(obs_legacy.tarr, obs_fast.tarr)
 
 
+@pytest.mark.parametrize("short,long", [("L", "LL"), ("R", "RR")])
+def test_load_obs_uvfits_force_singlepol_long_names(short, long, tmp_path, obs_direct):
+    """force_singlepol accepts 'LL'/'RR' as well as 'L'/'R'."""
+    path = str(tmp_path / "circ.uvfits")
+    obs_direct.save_uvfits(path)
+    both = load.load_obs_uvfits(path)
+    one = load.load_obs_uvfits(path, force_singlepol=short)
+    one_long = load.load_obs_uvfits(path, force_singlepol=long)
+    assert not np.array_equal(one.data["sigma"], both.data["sigma"])
+    for field in ("vis", "sigma"):
+        np.testing.assert_array_equal(one_long.data[field], one.data[field])
+
+
 def test_load_array_txt():
     """Test that load_array_txt can read an array file and return an Array."""
     arr = eh.array.load_txt(os.path.join(ARRAY_DIR, "EHT2017.txt"))

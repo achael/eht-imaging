@@ -1305,11 +1305,11 @@ def load_obs_uvfits(filename, polrep='stokes', flipbl=False,
 
     # If necessary, enforce single polarization
     if polrep_uvfits == 'circ':
-        if force_singlepol in ['L' or 'LL']:
+        if force_singlepol in ('L', 'LL'):
             rrweight = rrweight * 0.0
             rlweight = rlweight * 0.0
             lrweight = lrweight * 0.0
-        elif force_singlepol in ['R' or 'RR']:
+        elif force_singlepol in ('R', 'RR'):
             llweight = llweight * 0.0
             rlweight = rlweight * 0.0
             lrweight = lrweight * 0.0
