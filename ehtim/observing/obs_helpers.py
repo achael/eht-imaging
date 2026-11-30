@@ -1395,6 +1395,25 @@ def image_centroid(im):
     return np.array([x0, y0])
 
 
+def adjoint_dot(Amatrix, vec):
+    """Apply a dense DFT operator's adjoint without copying the operator.
+
+    Parameters
+    ----------
+    Amatrix : np.ndarray
+        Complex DFT operator with shape (nvis, npix).
+    vec : np.ndarray
+        Complex vector with shape (nvis,).
+
+    Returns
+    -------
+    np.ndarray
+        Complex result with shape (npix,).
+    """
+
+    return np.dot(vec.conj(), Amatrix).conj()
+
+
 def ftmatrix(pdim, xdim, ydim, uvlist, pulse=ehc.PULSE_DEFAULT, mask=[]):
     """Return a DFT matrix for the xdim*ydim image with pixel width pdim
        that extracts spatial frequencies of the uv points in uvlist.
@@ -1410,13 +1429,22 @@ def ftmatrix(pdim, xdim, ydim, uvlist, pulse=ehc.PULSE_DEFAULT, mask=[]):
 
     # changed the sign convention to agree with BU data (Jan 2017)
     # this is correct for a u,v definition from site 1-2 as (x1-x2)/lambda
-    ftmatrices = [pulse(2*np.pi*uv[0], 2*np.pi*uv[1], pdim, dom="F") *
-                  np.outer(np.exp(2j*np.pi*ylist*uv[1]), np.exp(2j*np.pi*xlist*uv[0]))
-                  for uv in uvlist]
-    ftmatrices = np.reshape(np.array(ftmatrices), (len(uvlist), xdim*ydim))
-
+    # Match the old memory layout: C without a mask, F with one (the old
+    # [:, mask] slice returned F). BLAS sums in layout order, so this keeps np.dot bit-identical.
+    uvlist = np.asarray(uvlist)
+    npix = xdim*ydim
     if len(mask):
-        ftmatrices = ftmatrices[:, mask]
+        cols = np.arange(npix)[mask]
+        ncol, order = len(cols), 'F'
+    else:
+        cols = slice(None)
+        ncol, order = npix, 'C'
+
+    ftmatrices = np.empty((len(uvlist), ncol), dtype=np.complex128, order=order)
+    for k, uv in enumerate(uvlist):
+        row = (pulse(2*np.pi*uv[0], 2*np.pi*uv[1], pdim, dom="F") *
+               np.outer(np.exp(2j*np.pi*ylist*uv[1]), np.exp(2j*np.pi*xlist*uv[0])))
+        ftmatrices[k] = row.reshape(npix)[cols]
 
     return ftmatrices
 
@@ -1460,14 +1488,15 @@ class FINUFFTPlan:
     every existing NFFT consumer in the codebase stays untouched.
     """
 
-    def __init__(self, xdim, ydim, uv_finufft, eps=ehc.NFFT_EPS_DEFAULT):
+    def __init__(self, xdim, ydim, uv_finufft, eps=ehc.NFFT_EPS_DEFAULT,
+                 nthreads=ehc.NFFT_NTHREADS_DEFAULT):
         x = np.ascontiguousarray(uv_finufft[:, 0])
         y = np.ascontiguousarray(uv_finufft[:, 1])
         self._fwd = finufft.Plan(2, (xdim, ydim), n_trans=1, eps=eps,
-                                 isign=-1, dtype='complex128')
+                                 isign=-1, dtype='complex128', nthreads=nthreads)
         self._fwd.setpts(x, y)
         self._adj = finufft.Plan(1, (xdim, ydim), n_trans=1, eps=eps,
-                                 isign=+1, dtype='complex128')
+                                 isign=+1, dtype='complex128', nthreads=nthreads)
         self._adj.setpts(x, y)
         self.f_hat = None
         self.f = None
@@ -1484,10 +1513,10 @@ class FINUFFTPlan:
 class NFFTInfo:
     """Precomputed NFFT plan + per-point pulse/centering factor.
 
-    eps is the requested relative accuracy of the NFFT. Default 1e-9 is
-    safe for high-dynamic-range imaging (ALMA polarimetry, SKA-scale
-    arrays). Tighten to 1e-12 for ~1e6 dynamic range; relax to 1e-6 for
-    faster low-SNR work where data noise dominates.
+    eps is the requested relative accuracy of the NFFT.
+
+    nthreads is the thread count finufft may use per transform, 0 meaning
+    finufft's own choice. Prefer it to OMP_NUM_THREADS, which OpenBLAS shares.
 
     npad and p_rad are accepted for backwards compatibility with the
     old pynfft.NFFT implementation but are unused under finufft, which
@@ -1495,7 +1524,7 @@ class NFFTInfo:
     """
 
     def __init__(self, xdim, ydim, psize, pulse, npad, p_rad, uv,
-                 eps=ehc.NFFT_EPS_DEFAULT):
+                 eps=ehc.NFFT_EPS_DEFAULT, nthreads=ehc.NFFT_NTHREADS_DEFAULT):
         self.xdim = int(xdim)
         self.ydim = int(ydim)
         self.psize = psize
@@ -1510,9 +1539,10 @@ class NFFTInfo:
         uv_scaled = uv * psize
         uv_finufft = 2 * np.pi * uv_scaled
         self.eps = eps
+        self.nthreads = nthreads
         self.uv_finufft = uv_finufft  # (-pi, pi] nonuniform points, for jax_finufft.nufft2
         # plan is the stateful finufft plan (numpy path only); jax uses uv_finufft.
-        self.plan = FINUFFTPlan(self.xdim, self.ydim, uv_finufft, eps=eps)
+        self.plan = FINUFFTPlan(self.xdim, self.ydim, uv_finufft, eps=eps, nthreads=nthreads)
 
         phases = np.exp(-1j*np.pi*(uv_scaled[:, 0] + uv_scaled[:, 1]))
         pulses = np.fromiter((pulse(2*np.pi*uv_scaled[i, 0], 2*np.pi*uv_scaled[i, 1], 1., dom="F")
