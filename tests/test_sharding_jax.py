@@ -93,10 +93,8 @@ def test_baseline_sharded_matches(obs_direct, gauss_im, gauss_prior, ttype, data
 @requires_2gpu
 @pytest.mark.slow
 def test_sharded_make_image_recovers(obs_direct, gauss_im, flat_prior, recovery_floors):
-    # shard=True needs an optax optimizer; without one make_image raises before build_mesh
-    # and this test could never run. The guard that the floor is unreachable without
-    # optimizing lives in test_optimizers_jax: it is a property of the fixture, not of the
-    # sharded path, and asserting it here would cost a mesh build and a compile.
+    # shard=True needs an optax optimizer, so without one this test never ran; the guard on
+    # the floor itself is in test_optimizers_jax
     out = _build_imager(obs_direct, gauss_im, flat_prior).make_image(
         shard=True, optimizer="optax-lbfgs", show_updates=False)
     assert _nxcorr(out.imvec, gauss_im.imvec) > recovery_floors.floor

@@ -374,10 +374,8 @@ def _nxcorr(a, b):
 
 @pytest.mark.slow
 def test_make_image_use_jax_recovers_and_matches_numpy(obs_direct, gauss_im, wide_prior):
-    # make_image(use_jax=True) recovers the source and matches the numpy path. The start is an
-    # independent 100 uas Gaussian, not a blur of the truth: from a blur an identically-zero jax
-    # gradient returns that image, clears any fixed threshold and agrees with numpy anyway.
-    # Measured here: start 0.828, numpy 0.968, jax 0.971.
+    # starts from an independent 100 uas Gaussian: from a blur of the truth, a zero jax
+    # gradient would return the start, clear any threshold and still match numpy
     def recon(use_jax):
         imgr = eh.imager.Imager(
             obs_direct, wide_prior, prior_im=wide_prior, flux=gauss_im.total_flux(),
@@ -389,12 +387,8 @@ def test_make_image_use_jax_recovers_and_matches_numpy(obs_direct, gauss_im, wid
     truth = gauss_im.imvec
     start = _nxcorr(wide_prior.imvec, truth)
     im_np, im_jx = recon(False), recon(True)
-    # Stated against the starting image, so it cannot go vacuous if the fixture changes. The
-    # margin is deliberately small: the failure this catches is a path that returns the start
-    # unchanged (a zeroed gradient scores exactly `start`), not one that converges less far.
-    # A large offset would only buy sensitivity to optimizer-trajectory drift, which this
-    # config is known to show at the 0.1 level across scipy versions. Measured here: start
-    # 0.828, numpy 0.968, jax 0.970.
+    # small margins on purpose: this catches a path that returns the start unchanged, while
+    # convergence drifts ~0.1 across scipy versions (measured: start 0.828, numpy/jax 0.97)
     assert _nxcorr(im_jx, truth) > start + 0.02   # jax recon moves toward the source
     assert _nxcorr(im_np, truth) > start + 0.02   # and so does numpy, else parity is trivial
     assert _nxcorr(im_jx, im_np) > 0.95           # jax matches numpy, the sharp assertion here

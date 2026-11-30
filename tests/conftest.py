@@ -193,10 +193,9 @@ def gauss_prior(gauss_im):
 
 @pytest.fixture(scope="session")
 def recovery_floors():
-    """nxcorr floors for the optax/sharding recovery tests, calibrated from a flat start.
+    """nxcorr floors for the recovery tests, from a flat start at maxit=100.
 
-    At maxit=100: scipy 0.893, optax-lbfgs 0.879, callable CG 0.887, adam 0.530 (first-order,
-    slower). A featureless start scores 0.0. Shared so retuning one file cannot desync another.
+    Measured: scipy 0.893, optax-lbfgs 0.879, callable CG 0.887, adam 0.530; flat scores 0.0.
     """
     from types import SimpleNamespace
     return SimpleNamespace(floor=0.80, first_order=0.45, no_op_ceiling=0.30)
@@ -206,11 +205,8 @@ def recovery_floors():
 def flat_prior(gauss_im):
     """A featureless image at the same total flux, for recovery tests.
 
-    `gauss_prior` is a blur of the truth and already scores nxcorr 0.989 against it, so
-    "recovers the source" passes there without optimizing. Flat scores 0.0.
-
-    Only usable where the data fix absolute phase (a `vis` term). Closure-only data cannot
-    converge from flat: use `wide_prior`.
+    `gauss_prior` already scores nxcorr 0.989 against the truth. Needs a `vis` term to fix the
+    absolute phase; closure-only data can't converge from flat, so use `wide_prior` there.
     """
     import numpy as np
 
@@ -223,8 +219,7 @@ def flat_prior(gauss_im):
 def wide_prior(gauss_im):
     """A 100 uas Gaussian built independently of the truth, for closure-data recovery tests.
 
-    Twice the 50 uas source and carrying none of its structure, but enough of a starting
-    model for amp/cphase/logcamp to lock on, which they cannot do from flat. Scores 0.828.
+    Carries none of the source's structure but lets closure data lock on. Scores 0.828.
     """
     im = gauss_im.copy()
     im.imvec = 0.0 * im.imvec

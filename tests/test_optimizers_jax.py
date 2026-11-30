@@ -74,9 +74,8 @@ def test_classify_optimizer():
 
 
 def test_device_vg_matches_host(make_opt_imager):
-    # both jax factories agree with each other AND with the numpy analytic. Without the numpy
-    # anchor the two factories are built from the same args by the same family, so a shared
-    # error would cancel.
+    # both jax factories agree with each other and with the numpy analytic, which catches an
+    # error the two jax factories would share
     imgr = make_opt_imager()
     imgr.check_params()
     imgr.check_limits()
@@ -145,13 +144,9 @@ def test_custom_callable_recovers(make_opt_imager, gauss_im, recovery_floors):
 
 
 def test_recovery_floors_are_not_vacuous(flat_prior, gauss_im, recovery_floors):
-    """Guard on the four tests above: the start must carry none of the source.
+    """The recovery tests above must start from an image that carries none of the source.
 
-    They previously began from a blur of the truth, which scores 0.989 against it, so they
-    passed on the untouched starting image. Asserted on the fixture rather than on a
-    zero-iteration run: scipy L-BFGS-B completes one line search before it checks the
-    iteration count, so `maxit=0` is not a no-op and scores 0.186, which would leave this
-    guard measuring one optimizer step instead of the fixture.
+    Checked on the fixture, not a maxit=0 run: scipy takes one line search even then.
     """
     # a featureless image has zero variance, so _nxcorr returns its 0.0 guard value
     start = _nxcorr(flat_prior.imvec, gauss_im.imvec)

@@ -86,9 +86,8 @@ def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):
     from ehtim.imaging.survey_gpu import run_survey_gpu
     imgr = _imager(obs_direct, gauss_im, gauss_prior)
     imgr.init_imager()
-    # pin the start vector. prior_fwhm also sets init_next, and x0 defaults to imgr._init_vec,
-    # so without this the rows differ before a single iteration runs and the spread below
-    # measures the starting images rather than the prior reaching the objective.
+    # pin the start: prior_fwhm also sets init_next, so otherwise the rows differ before any
+    # iteration and the spread below would measure the starting images
     x0 = np.asarray(imgr._init_vec, float)
     images, objval, rec, chis = run_survey_gpu(imgr, weight_grid={"tv": np.array([1.0, 10.0])},
                                                prior_fwhm=[40.0, 60.0], maxit=8, x0=x0)
@@ -112,15 +111,13 @@ def test_survey_sys_noise_outer_axis_and_restore(obs_direct, gauss_im, gauss_pri
     images, objval, rec, _ = run_survey_gpu(imgr, weight_grid={"tv": np.array([1.0])},
                                             sys_noise=[0.0, 0.05], maxit=8)
     assert images.shape[0] == 2 and set(np.unique(rec["sys_noise"])) == {0.0, 0.05}
-    # A sys_noise sweep rebuilds obslist_next and leaves the prior alone, so checking
-    # prior_next alone was the one of the three that could not fail.
+    # a sys_noise sweep only swaps obslist_next, so checking prior_next alone could not fail
     assert imgr.prior_next is base_prior
     assert imgr.init_next is base_init
     assert imgr.obslist_next == base_obs
 
-    # and the data products, which are what those attributes exist to produce. Restoring the
-    # attributes is not enough: the derived sigmas are cached, so the caller was left imaging
-    # the last grid point's inflated errors.
+    # restoring the attributes is not enough: the cached sigmas must come back too, or the
+    # caller images the last grid point's inflated errors
     imgr.init_imager()
     np.testing.assert_allclose(imgr._data_tuples["vis"][1], base_sigma, rtol=1e-12)
 
