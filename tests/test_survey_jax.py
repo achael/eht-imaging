@@ -87,14 +87,8 @@ def test_survey_sys_noise_outer_axis_and_restore(obs_direct, gauss_im, gauss_pri
 
 
 # ---------------------------------------------------------------------------
-# L-BFGS history size
-#
-# `optax.lbfgs(memory_size=m)` state is ~2m+3 copies of the image vector, and
-# _inner_survey vmaps the whole reconstruction, so the state is paid per batch
-# element. At the shipped memory_size=50 that is 3.22 MiB each (103x the 4096
-# pixel vector at float64): 3.22 GiB at B=1024 and 25.75 GiB at B=8192, the
-# Paper IV grid size this module models itself on. It was a module constant
-# with no way for a caller to change it.
+# L-BFGS history size: the state is ~2m+3 image vectors per grid point (3.22 MiB each at
+# m=50 and 4096 px), and it used to be a module constant callers couldn't change.
 # ---------------------------------------------------------------------------
 
 
@@ -132,10 +126,8 @@ def test_survey_lbfgs_history_is_tunable(obs_direct, gauss_im, gauss_prior, monk
 
 @pytest.mark.parametrize("name", ["optax-lbfgs", "optax-lbfgs-bt"])
 def test_survey_maxcor_sizes_the_optimizer_state(name):
-    # Goes through resolve_optax, which is where the optdict "maxcor" key is
-    # mapped onto optax's memory_size. Calling optax directly would not pin that
-    # mapping: hardcoding memory_size=50 inside resolve_optax passes such a test
-    # while making the knob inert.
+    # go through resolve_optax, where "maxcor" becomes optax's memory_size; calling optax
+    # directly would pass even if resolve_optax ignored the knob
     pytest.importorskip("optax")
     import jax.numpy as jnp
 

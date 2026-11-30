@@ -83,17 +83,8 @@ def build_mesh(devices=None, axis="shard"):
 def _sharded_padded(row_of, n_total, n_real, tail, dtype, sharding, fill):
     """Build a sharded (n_total, *tail) array, taking real rows from `row_of`.
 
-    Rows `n_real:` are `fill`. The array is assembled per shard rather than
-    padded on the host and then transferred, because `jnp.asarray(padded)`
-    lands the *whole* array on the default device before the sharding is
-    applied: on 2 GPUs that peaks device 0 at 4x its share, and the factor grows
-    with the device count. Host cost is unchanged (jax materializes every
-    addressable shard before transferring); the saving is on device.
-
-    The leading axis is assumed to be the sharded one, which is true of every
-    sharding this module builds. Under a sharding that partitions a trailing
-    axis instead the values are still correct, but each shard materializes the
-    full leading extent first.
+    Rows `n_real:` are `fill`. Built shard by shard so no device holds the whole array, which
+    `jnp.asarray(padded)` would put on device 0 first. Assumes the leading axis is sharded.
     """
     import jax
 
@@ -111,9 +102,8 @@ def _sharded_padded(row_of, n_total, n_real, tail, dtype, sharding, fill):
 def stack_channels_on_device(per_channel, nf_pad, sharding, fill):
     """Stack per-channel arrays onto the channel axis, assembled per shard.
 
-    Channels beyond `len(per_channel)` are padded with `fill`; the caller's
-    validity mask zeroes their contribution. See `_sharded_padded` for why this
-    is built shard by shard rather than padded on the host.
+    Channels beyond `len(per_channel)` are padded with `fill`; the caller's validity mask
+    zeroes their contribution.
 
     Parameters
     ----------
@@ -125,14 +115,8 @@ def stack_channels_on_device(per_channel, nf_pad, sharding, fill):
     sharding : jax.sharding.Sharding
         Sharding for the (nf_pad, *tail) result, channel axis first.
     fill : scalar
-        Value for padded channels. The frequency path uses 0 for data and
-        operators and 1 for sigma; the baseline path uses a different convention
-        (see the padding note at the top of this file), so this is the caller's
-        choice, not a property of the term. Only the sigma fill actually
-        matters: the validity mask zeroes a padded channel's contribution, so
-        any data or operator value gives bit-identical results, but sigma
-        reaches a 1/sigma**2 first and a zero there makes the whole objective
-        NaN before the mask can apply.
+        Value for padded channels. Only the sigma fill matters: a zero sigma makes the objective
+        NaN before the validity mask applies, so the frequency path fills sigma with 1.
 
     Returns
     -------

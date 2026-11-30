@@ -12,9 +12,7 @@ import pytest
 import ehtim as eh
 from ehtim.imaging.imager_backend import make_value_and_grad_jax
 
-# `jax` at module level; `gpu` rides on requires_2gpu instead of the module, so the
-# CPU-runnable stacking tests below can be collected while `-m gpu` still selects
-# exactly the tests that need hardware.
+# `gpu` rides on requires_2gpu, not the module, so the CPU stacking tests below still run
 pytestmark = pytest.mark.jax
 
 jax = pytest.importorskip("jax")
@@ -104,10 +102,8 @@ def test_sharded_make_image_recovers(obs_direct, gauss_im, gauss_prior):
     assert _nxcorr(out.imvec, gauss_im.imvec) > NXCORR_FLOOR
 
 
-# nchan=2 on a 2-device mesh pads to 2, i.e. NOT AT ALL, so it never exercises the
-# padding fill or the validity mask. nchan=3 pads to 4 and does. Without the padded
-# case, flipping the sigma fill from 1 to 0 turns the sharded objective into NaN with
-# the whole suite still green.
+# nchan=2 on 2 devices pads nothing; nchan=3 pads to 4, the only case that exercises the
+# sigma fill (a 0 there makes the objective NaN)
 @requires_2gpu
 @pytest.mark.parametrize("freqs", [(220e9, 240e9), (220e9, 230e9, 240e9)],
                          ids=["nchan2-unpadded", "nchan3-padded"])
@@ -143,12 +139,8 @@ def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im, freqs):
 
 
 # ---------------------------------------------------------------------------
-# Channel stacking (CPU-runnable: no GPU, no mesh)
-#
-# The per-channel operators used to be copied into one np.zeros((nf_pad, Nvis,
-# Npix)) on the host and then device_put, while the originals were still alive
-# on the Imager. Measured at 5 channels padded to 8, 500 vis, 4096 pixels:
-# 156 MiB of real operators -> 250 MiB host staging + 250 MiB device, 4.2x.
+# Channel stacking (CPU-runnable: no GPU, no mesh). The operators used to be stacked on
+# the host and device_put whole, landing the full stack on device 0 first.
 # ---------------------------------------------------------------------------
 
 

@@ -118,17 +118,10 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     x0, optimizer, device
         Shared start vector, optax optimizer name/GradientTransformation, jax device.
     maxcor : int, optional
-        L-BFGS history length (default `NHIST`). The optimizer state is exactly
-        `2*maxcor+3` copies of the image vector and vmap replicates it per grid
-        point, so it is the largest term that scales with the grid: at 4096
-        pixels that is 3.22 MiB per point at the default 50, or 25.75 GiB of
-        state across an 8192-point grid, against 5.75 GiB at 10. Measured device
-        peak moves by about two thirds of that arithmetic, since XLA reuses
-        buffers inside the jitted loop. Lower it when a grid will not fit;
-        L-BFGS converges more slowly with a shorter history (median chi^2 0.41
-        at 50 vs 0.60 at 10, 4096 px and 30 iterations), which is why the
-        default is unchanged. Ignored by the first-order optimizers (adam, sgd,
-        rmsprop) and by a GradientTransformation you construct yourself.
+        L-BFGS history length (default `NHIST`). The state is 2*maxcor+3 image vectors per grid
+        point (3.22 MiB at 50 and 4096 px), so lower it when a big grid won't fit. A shorter
+        history converges more slowly (median chi^2 0.41 at 50 vs 0.60 at 10, 4096 px, 30
+        iterations). Ignored by first-order optimizers and by a GradientTransformation you build.
 
     Returns
     -------
