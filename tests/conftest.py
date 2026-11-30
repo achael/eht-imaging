@@ -196,6 +196,7 @@ def recovery_floors():
     """Return nxcorr floors for the recovery tests, which start from a flat image.
 
     At maxit=100 L-BFGS reaches about 0.88 and adam about 0.53, so adam gets a lower floor.
+    `no_op_ceiling` is the most the starting image may score against the truth.
     """
     from types import SimpleNamespace
     return SimpleNamespace(floor=0.80, first_order=0.45, no_op_ceiling=0.30)
@@ -218,7 +219,8 @@ def flat_prior(gauss_im):
 def wide_prior(gauss_im):
     """Return a 100 uas Gaussian start for closure-only recovery tests.
 
-    It has none of the source's structure but is close enough for closure data to converge.
+    It is centered on the source but twice as wide: close enough for closure data to converge,
+    but already correlated with the source, so compare results against the start.
     """
     im = gauss_im.copy()
     im.imvec = 0.0 * im.imvec

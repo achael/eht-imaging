@@ -74,7 +74,7 @@ def test_classify_optimizer():
 
 
 def test_device_vg_matches_host(make_opt_imager):
-    # Both jax builders must also match the numpy analytic gradient
+    # The device and host jax objectives must agree, and match the numpy objfunc and objgrad
     imgr = make_opt_imager()
     imgr.check_params()
     imgr.check_limits()
@@ -142,7 +142,7 @@ def test_custom_callable_recovers(make_opt_imager, gauss_im, recovery_floors):
     assert _nxcorr(out.imvec, gauss_im.imvec) > recovery_floors.floor
 
 
-def test_recovery_floors_are_not_vacuous(flat_prior, gauss_im, recovery_floors):
+def test_recovery_tests_start_from_an_uninformative_image(flat_prior, gauss_im, recovery_floors):
     """The recovery tests must start from an image with none of the source's structure.
 
     Checked on the fixture, since scipy takes a step even with maxit=0.

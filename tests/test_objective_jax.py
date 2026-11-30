@@ -374,7 +374,7 @@ def _nxcorr(a, b):
 
 @pytest.mark.slow
 def test_make_image_use_jax_recovers_and_matches_numpy(obs_direct, gauss_im, wide_prior):
-    # Start from an independent Gaussian rather than a blur of the truth, so the test can fail
+    # Start from a wide Gaussian that is not made from the truth, so the test can fail
     def recon(use_jax):
         imgr = eh.imager.Imager(
             obs_direct, wide_prior, prior_im=wide_prior, flux=gauss_im.total_flux(),
