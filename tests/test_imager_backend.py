@@ -599,6 +599,14 @@ class TestPolWeightingWarning:
         assert not [w for w in recwarn
                     if issubclass(w.category, PolWeightingIgnoredWarning)]
 
+    def test_does_not_warn_for_an_all_zero_per_site_noise_dict(self, gauss_im_pol, observe,
+                                                              recwarn):
+        obs = observe(gauss_im_pol, seed=42)
+        noise = {s: 0.0 for s in obs.tarr["site"]}
+        self._imager(obs, gauss_im_pol, systematic_noise=noise).init_imager()
+        assert not [w for w in recwarn
+                    if issubclass(w.category, PolWeightingIgnoredWarning)]
+
     def test_does_not_warn_without_a_pol_term(self, gauss_im, observe, recwarn):
         obs = observe(gauss_im, seed=42)
         eh.imager.Imager(obs, gauss_im, prior_im=gauss_im, flux=gauss_im.total_flux(),

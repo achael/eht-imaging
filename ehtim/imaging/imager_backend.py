@@ -1317,7 +1317,8 @@ def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
         ignored.append("snrcut")
     if data_weighting.debias:
         ignored.append("debias")
-    if data_weighting.systematic_noise:
+    noise = data_weighting.systematic_noise
+    if any(noise.values()) if isinstance(noise, dict) else noise:
         ignored.append("systematic_noise")
     if data_weighting.weighting != "natural":
         ignored.append(f"weighting={data_weighting.weighting!r}")
