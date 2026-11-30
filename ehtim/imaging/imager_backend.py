@@ -7,10 +7,12 @@ from typing import NamedTuple
 
 import numpy as np
 
+import ehtim.const_def as ehc
 import ehtim.imaging.imager_utils as imutils
 import ehtim.imaging.multifreq_imager_utils as mfutils
 import ehtim.imaging.pol_imager_utils as polutils
 import ehtim.observing.obs_helpers as obsh
+import ehtim.warnings as ehw
 from ehtim.backends import array_namespace
 from ehtim.warnings import PolWeightingIgnoredWarning
 
@@ -56,6 +58,12 @@ REGULARIZERS_CM = ['l2_cm', 'tv_cm']
 REGULARIZERS_ISPECTRAL = REGULARIZERS_SPECIND + REGULARIZERS_CURV
 REGULARIZERS_POLSPECTRAL = REGULARIZERS_SPECIND_P + REGULARIZERS_CURV_P + REGULARIZERS_RM + REGULARIZERS_CM
 REGULARIZERS_SPECTRAL = REGULARIZERS_ISPECTRAL + REGULARIZERS_POLSPECTRAL
+
+# What the jax backend covers. 'fast' has no jaxified kernels, so it dies once a value is
+# traced; the _diag closures never reach a kernel at all, since their ragged dtype=object
+# data is rejected by device_put. 'logamp' is numpy-only but is a valid dispatch key.
+JAX_TTYPES = ['direct', 'nfft']
+JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 
 # Default initial-polarization parameters used when init image has no Q/U/V.
 MEANPOL_INIT = 0.2     # mean polarization fraction
@@ -290,12 +298,14 @@ class FourierGridParams(NamedTuple):
       Gridding kernel: fft_conv_func, fft_gridder_prad
       Interpolation  : fft_interp_order
       NFFT accuracy  : nfft_eps
+      NFFT threading : nfft_nthreads
     """
     fft_pad_factor: float    # zero-padding factor for the Fourier grid (typical: 2)
     fft_conv_func: str       # gridding convolution kernel ('gaussian', 'pillbox', ...)
     fft_gridder_prad: float  # gridding kernel half-support in pixels
     fft_interp_order: int    # interpolation order for grid-sample lookups
     nfft_eps: float          # requested NFFT relative accuracy (finufft eps)
+    nfft_nthreads: int       # threads finufft may use per transform (0 = its own choice)
 
 
 class MfConfig(NamedTuple):
@@ -560,31 +570,56 @@ def transform_gradients(gradarr, imarr, transforms, which_solve):
     return outarr
 
 
-def physical_grad_slots(pol_solve, transforms):
+# Multifrequency pol imarr layout: 4 physical rows then 6 spectral ones. Each spectral row
+# reaches the objective only through the physical slot listed here.
+MF_POL_ROWS = 10
+MF_SPECTRAL_ROWS = {0: slice(4, 6),   # alpha, beta   -> I
+                    1: slice(6, 8),   # alpha_pol, beta_pol -> rho
+                    2: slice(8, 9)}   # rm            -> phi
+
+
+def physical_grad_slots(which_solve, transforms):
     """Physical gradout slots the gradient kernels must fill, given the DOF mask.
 
-    pol_solve is the 4-wide Stokes DOF mask (I, rho/m', chi, psi/v'); the chisq
-    and pol regularizer kernels return gradients in PHYSICAL slots (I, rho, chi,
-    psi). For diagonal transforms (polcv, or none) physical-need == DOF. mcv/vcv
-    are non-diagonal: the single solved pol DOF drives BOTH rho and psi (the
-    cross-term in {mcv,vcv}_grad), so both physical slots must be populated.
-    Mirror of the Jacobian sparsity in transform_gradients -- keep the two in sync.
+    Polarimetric kernels return four physical gradients (I, rho, chi, psi), even
+    when which_solve also contains multifrequency spectral rows. Spectral rows
+    need the physical slot they depend on, and mcv/vcv couple rho and psi.
+    Keep this mask in sync with transform_gradients and mf_all_grads_chain.
 
     The transform <-> pol-mode pairing this branches on (mcv for P/QU/IP/IQU,
     vcv for V/IV, polcv for IPV/IQUV) is enforced in validate_params, so the
     mcv/vcv checks here are unambiguous and mutually exclusive.
+
+    Parameters
+    ----------
+    which_solve : sequence of int
+        Full solved-DOF mask: 1 or 3 rows for Stokes I, 4 for single-frequency
+        polarization, and 10 for multifrequency polarization.
+    transforms : sequence of str
+        Active change-of-variables names; only 'mcv' and 'vcv' widen the mask.
+
+    Returns
+    -------
+    mask : np.ndarray of int
+        Physical slots the gradient kernel must populate; length 4 for a
+        polarization mode.
     """
-    mask = np.array(pol_solve, dtype=int).copy()
+    solve = np.asarray(which_solve)
+    mask = np.array(solve[:4] if len(solve) == MF_POL_ROWS else solve, dtype=int)
     # Cross-coupling only exists for the full 4-wide Stokes block. Single-pol
     # (Stokes-I, possibly mf with [I, alpha, beta]) has no rho/psi DOFs to
     # couple -- and may carry 'mcv' in transforms inertly, so the transform
     # check alone is not enough. Mirror transform_gradients' shape gating.
     if len(mask) < 4:
         return mask
-    if 'mcv' in transforms and pol_solve[1]:     # m' (slot 1) -> rho AND psi
+    if len(solve) == MF_POL_ROWS:
+        for slot, rows in MF_SPECTRAL_ROWS.items():
+            if np.any(solve[rows]):
+                mask[slot] = 1
+    if 'mcv' in transforms and solve[1]:     # m' (slot 1) -> rho AND psi
         mask[1] = 1
         mask[3] = 1
-    elif 'vcv' in transforms and pol_solve[3]:   # v' (slot 3) -> rho AND psi
+    elif 'vcv' in transforms and solve[3]:   # v' (slot 3) -> rho AND psi
         mask[1] = 1
         mask[3] = 1
     return mask
@@ -802,7 +837,7 @@ def validate_params(prior, init, config, dat_term_keys, reg_term_keys, freq_list
                 rlist = REGULARIZERS + REGULARIZERS_POL + REGULARIZERS_SPECTRAL
                 dlist = DATATERMS + DATATERMS_POL
             else:
-                rlist = REGULARIZERS_POL + REGULARIZERS_POLSPECTRAL
+                rlist = REGULARIZERS_POL + REGULARIZERS_POLSPECTRAL + REGULARIZERS_ALLFREQS_I
                 dlist = DATATERMS_POL
         else:
             rlist = REGULARIZERS + REGULARIZERS_ISPECTRAL
@@ -1071,26 +1106,35 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
     # Only `direct` leaves take mask positionally; fast/nfft leaves index uv
     # coords from obs directly and ignore the embed mask.
     if ttype == 'direct':
-        return helper(obs, prior, mask, pol=pol, **kwargs)
+        out = helper(obs, prior, mask, pol=pol, **kwargs)
+        _warn_if_operator_oversized(out[2], dtype)
+        return out
     return helper(obs, prior, pol=pol, **kwargs)
 
 
-def _pol_solve_block(which_solve, pol):
-    """Slice the polarimetric (Stokes) block from which_solve.
+def _warn_if_operator_oversized(A, dtype):
+    """Warn if a direct term's completed operators exceed the size threshold.
 
-    Multi-frequency polarimetric `which_solve` has layout
-    [I, rho, phi, psi, alpha, beta, alpha_p, beta_p, RM, CM] (10 slots);
-    pol chi^2 gradient kernels only consume the first four (the Stokes
-    block). Single-frequency polarimetric which_solve is already 4-wide,
-    so this is a no-op there.
-
-    TODO(Phase 6): replace with a `WhichSolve(stokes, spectral)` NamedTuple
-    so arbitrary spectral layouts do not need this hardcoded slice. Flagged
-    by Andrew in #227.
+    Parameters
+    ----------
+    A : np.ndarray or tuple of np.ndarray
+        Operators built for one data term.
+    dtype : str
+        Data term name, used in the message.
     """
-    if pol in POLARIZATION_MODES and len(which_solve) > 4:
-        return which_solve[:4]
-    return which_solve
+
+    mats = A if isinstance(A, tuple) else (A,)
+    nbytes = sum(m.nbytes for m in mats if hasattr(m, 'nbytes'))
+    if nbytes <= ehc.DIRECT_MATRIX_WARN_GB*1e9:
+        return
+
+    count = f"{len(mats)} operators" if len(mats) > 1 else "1 operator"
+    warnings.warn(
+        f"data term {dtype!r} holds {nbytes/1e9:.2f} GB across {count} "
+        f"on the direct transform. For unsharded runs, use ttype='nfft' "
+        f"to avoid dense operators, or raise "
+        f"ehtim.const_def.DIRECT_MATRIX_WARN_GB.",
+        ehw.DirectMatrixSizeWarning, stacklevel=3)
 
 
 def _lookup_chisq_entry(dtype, ttype):
@@ -1344,6 +1388,7 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
                 conv_func=fourier_grid.fft_conv_func,
                 p_rad=fourier_grid.fft_gridder_prad,
                 nfft_eps=fourier_grid.nfft_eps,
+                nfft_nthreads=fourier_grid.nfft_nthreads,
             )
 
     return data_tuples
@@ -1618,8 +1663,7 @@ def compute_chisqgrad_dict(imcur, dat_term_keys, config,
     ttype = config.ttype
 
     chi2grad_dict = {}
-    pol_solve = _pol_solve_block(which_solve, pol)
-    pol_grad_slots = physical_grad_slots(pol_solve, config.transforms)
+    pol_grad_slots = physical_grad_slots(which_solve, config.transforms)
     # np.array((...)) below copies, so sharing zero_row across iterations is safe.
     zero_row = np.zeros(nimage)
     is_pol_mode = pol in POLARIZATION_MODES
@@ -1715,6 +1759,8 @@ def compute_reg_dict(imcur, reg_term_keys, config,
                         logfreqratio = logfreqratio_list[i]
                         imcur_nu = mfutils.image_at_freq(imcur, logfreqratio)
                         prior_nu = mfutils.image_at_freq(priorvec, logfreqratio)
+                        if pol in POLARIZATION_MODES:
+                            imcur_nu, prior_nu = imcur_nu[0], prior_nu[0]
                         reg = reg + compute_regularizer_term(
                             imcur_nu, regname_base, embed_mask,
                             nprior=prior_nu, norm_reg=norm_reg,
@@ -1786,8 +1832,10 @@ def compute_reggrad_dict(imcur, reg_term_keys, config,
 
         if mf:
             if regname in REGULARIZERS_POL:
-                pol_grad_slots = physical_grad_slots(
-                    _pol_solve_block(which_solve, pol), config.transforms)
+                # Zero spectral rows are deliberate: this runs on the reference-frequency
+                # image only, so it has no alpha/beta dependence, and the value side agrees.
+                # The '_mf' variants below are the ones that see every frequency.
+                pol_grad_slots = physical_grad_slots(which_solve, config.transforms)
                 regp = compute_regularizergrad_term(
                     imcur[0:4], regname, embed_mask,
                     pol_solve=pol_grad_slots,
@@ -1807,10 +1855,17 @@ def compute_reggrad_dict(imcur, reg_term_keys, config,
                         logfreqratio = logfreqratio_list[i]
                         imcur_nu = mfutils.image_at_freq(imcur, logfreqratio)
                         prior_nu = mfutils.image_at_freq(priorvec, logfreqratio)
+                        reg_imcur, reg_prior = imcur_nu, prior_nu
+                        if pol in POLARIZATION_MODES:
+                            reg_imcur, reg_prior = imcur_nu[0], prior_nu[0]
                         regi = compute_regularizergrad_term(
-                            imcur_nu, regname_base, embed_mask,
-                            nprior=prior_nu, norm_reg=norm_reg,
+                            reg_imcur, regname_base, embed_mask,
+                            nprior=reg_prior, norm_reg=norm_reg,
                             **{**reg_kwargs, 'flux': mf_flux[i]})
+                        if pol in POLARIZATION_MODES:
+                            stokes_grad = np.zeros_like(imcur_nu)
+                            stokes_grad[0] = regi
+                            regi = stokes_grad
                         reggrad = reggrad + mfutils.mf_all_grads_chain(
                             regi, imcur_nu, imcur, logfreqratio)
                 else:
@@ -1831,8 +1886,7 @@ def compute_reggrad_dict(imcur, reg_term_keys, config,
                 raise Exception(f"regularizer term {regname} not recognized!")
 
         elif regname in REGULARIZERS_POL:
-            pol_grad_slots = physical_grad_slots(
-                _pol_solve_block(which_solve, pol), config.transforms)
+            pol_grad_slots = physical_grad_slots(which_solve, config.transforms)
             reggrad = compute_regularizergrad_term(
                 imcur, regname, embed_mask,
                 pol_solve=pol_grad_slots, norm_reg=norm_reg, **reg_kwargs)
@@ -2030,6 +2084,36 @@ def compute_objective_grad(imvec, initvec, config,
     return pack_imarr(grad, which_solve)
 
 
+def check_jax_supported(ttype, dat_terms):
+    """Check that the jax backend covers this transform and these data terms.
+
+    Call before building any jax objective. Without it the run fails deep inside jax, with a
+    tracer or dtype error that says nothing about what the caller did wrong.
+
+    Parameters
+    ----------
+    ttype : str
+        Transform type: 'direct', 'nfft' or 'fast'.
+    dat_terms : iterable of str
+        Names of the active data terms.
+
+    Raises
+    ------
+    ValueError
+        If the transform or any data term has no jax kernel.
+    """
+    if ttype not in JAX_TTYPES:
+        raise ValueError(
+            f"ttype={ttype!r} has no jax kernels; use ttype='nfft' (or 'direct') to run on "
+            f"jax, or drop use_jax and the optax optimizers to image it on numpy.")
+    unsupported = sorted(set(dat_terms) & set(JAX_UNSUPPORTED_DATATERMS))
+    if unsupported:
+        raise ValueError(
+            f"data terms {unsupported} have no jax kernels; use their undiagonalized "
+            f"counterparts ('cphase', 'logcamp') to run on jax, or drop use_jax and the "
+            f"optax optimizers to image them on numpy.")
+
+
 def _place_jax_arrays(data_tuples, priorvec, initvec, device=None):
     """Device-place the captured arrays once for a jax objective.
 
@@ -2079,6 +2163,7 @@ def _prepare_jax_loss(initvec, config, which_solve, data_tuples, logfreqratio_li
     to_device : callable
         Places a host x0 on the same device as those arrays.
     """
+    check_jax_supported(config.ttype, dat_term)
     data_d, prior_d, init_d, put = _place_jax_arrays(data_tuples, priorvec, initvec, device)
 
     def loss(x):
@@ -2203,8 +2288,23 @@ def make_survey_value_and_grad(initvec, config, which_solve, data_tuples, logfre
         Places a host x0 on the device.
     chisq_dict : callable
         chisq_dict(imcur) -> per-term reduced chi^2, weight-independent, for ranking.
+
+    Raises
+    ------
+    ValueError
+        If the transform or a data term has no jax kernel, or if `n_obs` is not 1.
     """
     import jax
+
+    check_jax_supported(config.ttype, data_tuples)
+
+    # TODO: lift this. A keying bug, not a design limit: dat_keys wants bare term names, but
+    # with several observations they arrive suffixed and get suffixed again (KeyError
+    # 'vis_0_0'). Stripping the suffix looks enough, but that path has no test coverage yet.
+    if n_obs != 1:
+        raise ValueError(
+            f"the survey handles a single observation, got {n_obs}; pass one Obsdata, or "
+            f"run a survey per observation.")
 
     data_d, prior_d, init_d, put = _place_jax_arrays(data_tuples, priorvec, initvec, device)
     dat_keys = sorted(data_d)            # single-frequency survey: keys are the data-term names
