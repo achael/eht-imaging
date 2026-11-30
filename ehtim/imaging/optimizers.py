@@ -1,7 +1,7 @@
 """Pluggable optimizer dispatch for the imaging objective.
 
 `run_optimizer` lets `Imager.make_image` drive any optimizer through one seam:
-any scipy minimizer (L-BFGS-B by default), an optax optimizer running on-device,
+one of several scipy minimizers (L-BFGS-B by default), an optax optimizer running on-device,
 or a user-supplied callable. It always returns a `scipy.optimize.OptimizeResult`, so
 the caller unpacks `.x`/`.fun` the same way for every backend.
 """
@@ -23,8 +23,8 @@ _SCIPY_METHODS = {
     "newton-cg": "Newton-CG", "tnc": "TNC", "slsqp": "SLSQP",
 }
 
-# Options each scipy method reads. scipy only warns about options a method does not use and
-# then ignores them, which would quietly drop a stopping rule, so each method gets only its own.
+# Options each scipy method reads. scipy warns about any other option and ignores it, so each
+# method gets only its own (`_scipy_options` renames the TNC and Newton-CG ones).
 _METHOD_OPTS = {
     "L-BFGS-B": {"maxiter", "ftol", "gtol", "maxcor", "maxls"},
     "BFGS": {"maxiter", "gtol"},
@@ -118,7 +118,7 @@ class OptimizerBackend:
             Stopping and memory options: maxiter, ftol, gtol, maxcor, maxls.
         callback : callable or None
             Called with the current x each iteration, host backends only.
-        device : optional
+        device : jax.Device or None, optional
             Device for the on-device backends.
 
         Returns
@@ -135,7 +135,7 @@ class ScipyBackend(OptimizerBackend):
 
     def __init__(self, method):
         if method not in _METHOD_OPTS:
-            raise ValueError(f"no option table for scipy method {method!r}; known methods "
+            raise ValueError(f"scipy method {method!r} is not supported; supported methods "
                              f"are {sorted(_METHOD_OPTS)}")
         self.method = method
 
@@ -200,7 +200,7 @@ def register_optimizer(name, backend):
     """
     key = name.lower()
     if key in _BACKENDS:
-        warnings.warn(f"replacing the built-in optimizer {key!r}", UserWarning, stacklevel=2)
+        warnings.warn(f"replacing the registered optimizer {key!r}", UserWarning, stacklevel=2)
     if not isinstance(backend, OptimizerBackend):
         raise TypeError(f"backend must be an OptimizerBackend, got {type(backend).__name__}")
     _BACKENDS[key] = backend

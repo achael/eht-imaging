@@ -97,7 +97,7 @@ def test_device_vg_matches_host(make_opt_imager):
 
 
 # ============================== scipy path (default unchanged) ==============================
-# Each scipy method the dispatcher accepts, and the options it should receive
+# Each optimizer name the dispatcher accepts and the scipy method it selects
 SCIPY_METHOD_CASES = [
     ("lbfgs", "L-BFGS-B"), ("l-bfgs-b", "L-BFGS-B"), ("scipy", "L-BFGS-B"),
     ("scipy-lbfgs", "L-BFGS-B"), ("bfgs", "BFGS"), ("cg", "CG"),
@@ -167,7 +167,7 @@ def test_replacing_a_builtin_optimizer_warns():
 
     original = _BACKENDS["bfgs"]
     try:
-        with pytest.warns(UserWarning, match="replacing the built-in"):
+        with pytest.warns(UserWarning, match="replacing the registered"):
             register_optimizer("bfgs", ScipyBackend("CG"))
     finally:
         _BACKENDS["bfgs"] = original
@@ -182,7 +182,7 @@ def test_registering_a_non_backend_is_refused():
 def test_a_scipy_backend_needs_an_option_table():
     # An unknown method should fail with a clear error when the backend is created
     from ehtim.imaging.optimizers import ScipyBackend
-    with pytest.raises(ValueError, match="no option table"):
+    with pytest.raises(ValueError, match="is not supported"):
         ScipyBackend("Powell")
 
 
@@ -283,7 +283,7 @@ def test_tnc_gets_an_evaluation_cap_and_newton_cg_a_tolerance():
 
 @pytest.mark.parametrize("name,method", SCIPY_METHOD_CASES, ids=SCIPY_METHOD_IDS)
 def test_the_requested_method_reaches_scipy(monkeypatch, name, method):
-    # Check the method scipy receives, since every method lowers the objective
+    # Check the method scipy receives; a lower objective alone would not show which method ran
     import ehtim.imaging.optimizers as opt_mod
     seen = {}
 
@@ -317,7 +317,7 @@ def test_the_other_methods_reduce_the_objective(make_opt_imager, name):
 def test_bfgs_warns_when_the_dense_hessian_is_large(make_opt_imager):
     # 128x128 pixels means a 2 GiB inverse Hessian, above the 1 GiB threshold
     from ehtim.imaging.optimizers import _warn_if_bfgs_hessian_is_large
-    # UserWarning, because Python hides ResourceWarning by default
+    # UserWarning so users see it by default
     with pytest.warns(UserWarning, match="dense"):
         _warn_if_bfgs_hessian_is_large("BFGS", 128 * 128)
     with warnings.catch_warnings():
@@ -349,7 +349,7 @@ def test_each_optax_name_reaches_resolve_optax_with_its_own_spec(monkeypatch, na
 
 @pytest.mark.jax
 def test_resolve_optax_names_the_valid_optimizers():
-    # Also reachable through run_survey_gpu's optimizer argument
+    # run_survey_gpu calls resolve_optax directly, so it must reject unknown names itself
     from ehtim.imaging.optimizers import resolve_optax
     with pytest.raises(ValueError, match="unknown optax optimizer"):
         resolve_optax("lbfgs", {"maxcor": 50, "maxls": 40})
@@ -426,6 +426,7 @@ def _toy_builder(loss_fn):
     return build
 
 
+@pytest.mark.jax
 def test_result_fun_is_the_objective_at_the_returned_x():
     # `res.fun` must be the objective at `res.x`, not at the previous iterate
     import jax.numpy as jnp
@@ -455,6 +456,7 @@ def _single_where():
     return loss
 
 
+@pytest.mark.jax
 def test_maxiter_truncation_is_not_reported_as_success():
     # Running out of iterations gives success=False and status=1, as in scipy
     x0 = np.array([0.0, 0.0, 0.0])
@@ -464,6 +466,7 @@ def test_maxiter_truncation_is_not_reported_as_success():
     assert res.status == 1
 
 
+@pytest.mark.jax
 def test_converged_run_reports_success():
     # SGD with lr=0.5 reaches the optimum in one step, so the run counts as converged
     res = run_optimizer(optax.sgd(0.5), _toy_builder(_quadratic()),
@@ -473,6 +476,7 @@ def test_converged_run_reports_success():
     assert res.fun == pytest.approx(0.0, abs=1e-12)
 
 
+@pytest.mark.jax
 def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
     # Momentum can pass the gradient test and then step away from the optimum; the run
     # still stopped on gtol
@@ -489,6 +493,7 @@ def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
     assert res.status == 0
 
 
+@pytest.mark.jax
 def test_restart_does_not_stop_on_its_first_small_steps():
     # After a restart L-BFGS can take a few very short steps; with a large constant in the
     # objective, one short step must not end the run
@@ -510,6 +515,7 @@ def test_restart_does_not_stop_on_its_first_small_steps():
     assert res.fun - 517.0 < 0.8 * gap
 
 
+@pytest.mark.jax
 def test_zero_iterations_is_not_reported_as_success():
     res = run_optimizer("adam", _toy_builder(_quadratic()), x0=np.array([0.0, 0.0]),
                         optdict={**OPTDICT, "maxiter": 0})
@@ -518,6 +524,7 @@ def test_zero_iterations_is_not_reported_as_success():
     assert res.status == 1
 
 
+@pytest.mark.jax
 def test_nonfinite_gradient_is_reported_as_failure():
     # sqrt of a negative number gives NaN in both the value and the gradient
     import jax.numpy as jnp
@@ -531,6 +538,7 @@ def test_nonfinite_gradient_is_reported_as_failure():
     assert not np.isfinite(res.fun)
 
 
+@pytest.mark.jax
 def test_nonfinite_gradient_behind_a_finite_value_is_reported_as_failure():
     # Finite value with a NaN gradient, as produced by a single `jnp.where`
     res = run_optimizer("adam", _toy_builder(_single_where()), x0=np.array([-1.0, -1.0]),
@@ -556,6 +564,7 @@ def test_make_image_warns_when_the_optimizer_returns_a_non_finite_image(make_opt
         make_opt_imager().make_image(show_updates=False)
 
 
+@pytest.mark.jax
 def test_nonfinite_value_behind_a_finite_gradient_is_reported_as_failure():
     # NaN value with a finite gradient
     import jax.numpy as jnp
