@@ -23,6 +23,7 @@
 
 import copy
 import time
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -617,6 +618,13 @@ class Imager:
                 print(res.message.decode())
         except Exception:  # TODO -- issues for some users with res.message
             pass
+
+        # Warn outside the try block above, which suppresses all exceptions
+        if not np.all(np.isfinite(res.x)):
+            warnings.warn(
+                f"optimizer returned a non-finite image; the result is not usable "
+                f"({getattr(res, 'message', 'no message')})",
+                RuntimeWarning, stacklevel=2)
 
         print("==============================")
 
