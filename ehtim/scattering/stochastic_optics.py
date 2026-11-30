@@ -564,12 +564,6 @@ class ScatteringModel:
             print("If scattering a static image, the total number of frames must be specified (N_frames)!")
             return
 
-        # time list in hr
-        if hasattr(Unscattered_Movie, 'times'):
-            tlist_hr = Unscattered_Movie.times
-        else:
-            tlist_hr = [framedur_sec/3600.0*j for j in range(N_frames)]
-
         if isinstance(Unscattered_Movie, movie.Movie):
             Nx, Ny = Unscattered_Movie.xdim, Unscattered_Movie.ydim
             N_frames = len(Unscattered_Movie.frames)
@@ -608,6 +602,12 @@ class ScatteringModel:
             start_hr=0.0
             has_pol = len(Unscattered_Movie.qvec)
             has_circ_pol = len(Unscattered_Movie.vvec)
+
+        # time list in hr
+        if hasattr(Unscattered_Movie, 'times'):
+            tlist_hr = Unscattered_Movie.times
+        else:
+            tlist_hr = [framedur_sec/3600.0*j for j in range(N_frames)]
 
         def get_frame(j):
             if isinstance(Unscattered_Movie, movie.Movie):
