@@ -6,6 +6,7 @@ not approximate, even when Nvis does not divide the device count. Requires >= 2
 local GPUs. The value_and_grad is jitted: eager execution of a sharded graph stalls
 on per-op collectives (the optimizer loop jits the whole iteration, as here).
 """
+import os
 import warnings
 
 import numpy as np
@@ -25,6 +26,7 @@ except RuntimeError:
     _N_GPU = 0
 requires_2gpu = pytest.mark.skipif(_N_GPU < 2, reason="needs >= 2 GPUs")
 
+ARRAY_PATH = os.path.join(os.path.dirname(__file__), "..", "arrays", "EHT2017.txt")
 VALUE_RTOL = 1e-9
 GRAD_RTOL = 1e-9
 NXCORR_FLOOR = 0.8
@@ -138,21 +140,8 @@ def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im):
 
 
 # ---------------------------------------------------------------------------
-# Compile-time regression: sharded nfft with a multi-operator data term
-#
-# Sharded nfft objectives execute the jax-finufft FFI, whose per-invocation
-# cuFFT plan creation can enter an unbounded CUDA driver spin in
-# cuModuleLoadData (native-stack verified; 100% of one core for 58 minutes
-# without completing). Trigger is probabilistic per plan creation, so hang
-# probability scales with objective evaluations: zoom 14/16 vs backtracking
-# 2/16 on a three-term objective, 5/5 vs 0/5 on a single closure term. The
-# same terms take 0.7 s unsharded and 5.0 s on the direct path -- only the
-# sharded nfft path runs this FFI on every device.
-#
-# This pins the configuration the guard recommends. Because the livelock is a
-# driver defect that can strike backtracking too (~2/16), a timeout SKIPS with
-# a loud message rather than failing: values must be right when the driver
-# cooperates, but a driver spin is not an ehtim regression.
+# Sharded nfft with closure terms, on the recommended optimizer. The CUDA driver livelock
+# can still strike (~2/16 with backtracking), so a timeout skips; wrong values fail.
 # ---------------------------------------------------------------------------
 
 SHARDED_NFFT_BUDGET_S = 180
@@ -162,18 +151,16 @@ SHARDED_NFFT_BUDGET_S = 180
 @pytest.mark.parametrize("dterm", [{"cphase": 1}, {"amp": 1, "cphase": 1}],
                          ids=["cphase", "amp+cphase"])
 def test_sharded_nfft_closures_compile_in_reasonable_time(dterm, tmp_path):
-    """A closure term under shard+nfft, on the recommended optimizer, works.
+    """A closure term under shard+nfft works on the recommended optimizer.
 
-    Runs in a subprocess so a driver livelock costs this test rather than the
-    whole session, and so the budget is enforced even though pytest-timeout is
-    not installed here. A timeout skips (driver defect); wrong values fail.
+    Runs in a subprocess so a driver livelock costs this test, not the whole session.
     """
     import subprocess
     import sys
     import textwrap
     code = textwrap.dedent(f"""
         import time, numpy as np, ehtim as eh
-        arr = eh.array.load_txt("arrays/EHT2017.txt")
+        arr = eh.array.load_txt({ARRAY_PATH!r})
         im = eh.image.make_empty(24, 200*eh.RADPERUAS, 17.761, -29.0, rf=230e9)
         im = im.add_gauss(1.0, (50*eh.RADPERUAS, 50*eh.RADPERUAS, 0, 0, 0))
         obs = im.observe(arr, 60, 600, 0.0, 24.0, 4e9, ampcal=True, phasecal=True,
