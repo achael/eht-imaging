@@ -4,11 +4,14 @@ Each test verifies that a backend function produces identical output
 to the corresponding Imager class method.
 """
 
+import warnings
+
 import numpy as np
 import pytest
 
 import ehtim as eh
 import ehtim.const_def as ehc
+import ehtim.warnings as ehw
 from ehtim.imaging.imager_backend import (
     DataWeighting,
     FourierGridParams,
@@ -16,7 +19,7 @@ from ehtim.imaging.imager_backend import (
     ImagerInitState,
     MfConfig,
     RegParams,
-    _pol_solve_block,
+    _warn_if_operator_oversized,
     compute_chisq_dict,
     compute_chisq_term,
     compute_chisqdata_term,
@@ -364,6 +367,28 @@ class TestPhysicalGradSlots:
     def test_no_pol_transform_passthrough(self):
         out = physical_grad_slots([1, 0, 0, 0], ["log"])
         np.testing.assert_array_equal(out, [1, 0, 0, 0])
+
+    def test_mf_spectral_rows_widen_their_physical_slot(self):
+        # each spectral row reaches the objective only through one physical slot, so solving
+        # it requires that slot even when it is not itself a DOF. pol='P' holds I fixed.
+        alpha = [0, 1, 1, 0, 1, 0, 0, 0, 0, 0]        # Stokes-I spectral index -> slot 0
+        np.testing.assert_array_equal(
+            physical_grad_slots(alpha, []), [1, 1, 1, 0])
+
+        # and the same for the rows that are only safe today because compute_which_solve
+        # happens to hardcode do_rho / do_phi to 1
+        alpha_pol = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0]    # -> slot 1
+        np.testing.assert_array_equal(
+            physical_grad_slots(alpha_pol, []), [0, 1, 0, 0])
+        rm = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0]           # -> slot 2
+        np.testing.assert_array_equal(
+            physical_grad_slots(rm, []), [0, 0, 1, 0])
+
+    def test_mf_widening_only_for_solved_spectral_rows(self):
+        # no spectral row solved -> unchanged; cm (row 9) has no effect on the objective
+        no_spectral = [0, 1, 1, 0, 0, 0, 0, 0, 0, 1]
+        np.testing.assert_array_equal(
+            physical_grad_slots(no_spectral, []), [0, 1, 1, 0])
 
     def test_single_pol_mask_passthrough_despite_mcv(self):
         # Stokes-I carries 'mcv' in transforms inertly; a sub-4-wide mask has
@@ -1430,7 +1455,7 @@ class TestFourierGridParams:
 
     EXPECTED_FIELDS = (
         "fft_pad_factor", "fft_conv_func", "fft_gridder_prad", "fft_interp_order",
-        "nfft_eps",
+        "nfft_eps", "nfft_nthreads",
     )
 
     def test_full_fft_returns_namedtuple(self, gauss_im, observe, initialize_imager):
@@ -1446,6 +1471,7 @@ class TestFourierGridParams:
         assert fp.fft_gridder_prad == imgr._fft_gridder_prad
         assert fp.fft_interp_order == imgr._fft_interp_order
         assert fp.nfft_eps == imgr._nfft_eps
+        assert fp.nfft_nthreads == imgr._nfft_nthreads
 
     def test_asdict_has_expected_keys(self, gauss_im, observe, initialize_imager):
         imgr, _ = initialize_imager(observe(gauss_im), gauss_im, {"vis": 100})
@@ -1463,7 +1489,7 @@ class TestFourierGridParams:
             obs, gauss_im, prior_im=gauss_im, flux=gauss_im.total_flux(),
             data_term={"vis": 100}, ttype="direct", pol="I",
             fft_pad_factor=4, fft_conv_func="pillbox", fft_gridder_prad=3,
-            fft_interp_order=5, nfft_eps=1e-12,
+            fft_interp_order=5, nfft_eps=1e-12, nfft_nthreads=2,
         )
         imgr.check_params()
         imgr.check_limits()
@@ -1474,6 +1500,7 @@ class TestFourierGridParams:
         assert fp.fft_gridder_prad == 3
         assert fp.fft_interp_order == 5
         assert fp.nfft_eps == 1e-12
+        assert fp.nfft_nthreads == 2
 
     def test_defaults_preserved(self, gauss_im, observe, initialize_imager):
         from ehtim.const_def import (
@@ -1482,6 +1509,7 @@ class TestFourierGridParams:
             GRIDDER_CONV_FUNC_DEFAULT,
             GRIDDER_P_RAD_DEFAULT,
             NFFT_EPS_DEFAULT,
+            NFFT_NTHREADS_DEFAULT,
         )
         imgr, _ = initialize_imager(observe(gauss_im), gauss_im, {"vis": 100})
         fp = imgr._fft_params()
@@ -1490,6 +1518,7 @@ class TestFourierGridParams:
         assert fp.fft_gridder_prad == GRIDDER_P_RAD_DEFAULT
         assert fp.fft_interp_order == FFT_INTERP_DEFAULT
         assert fp.nfft_eps == NFFT_EPS_DEFAULT
+        assert fp.nfft_nthreads == NFFT_NTHREADS_DEFAULT
 
 
 class TestMfConfig:
@@ -3597,51 +3626,6 @@ class TestComputeChisqgradTerm(_ChisqTermFixtures):
                                    ttype='direct', mask=mask)
 
 
-class TestPolSolveBlock:
-    """Tests for _pol_solve_block.
-
-    Slices a polarimetric Stokes block out of which_solve. The function is
-    a seam for the future WhichSolve(stokes, spectral) NamedTuple refactor;
-    today it's a static 4-wide slice for the multifrequency + pol case.
-    """
-
-    def test_singlefreq_stokes_i_passthrough(self):
-        """Single-freq Stokes-I: 1-wide which_solve, non-pol mode -> identity."""
-        ws = np.array([1])
-        out = _pol_solve_block(ws, pol='I')
-        np.testing.assert_array_equal(out, ws)
-
-    def test_singlefreq_pol_passthrough(self):
-        """Single-freq pol: 4-wide which_solve, pol mode -> identity (no slicing needed)."""
-        ws = np.array([1, 1, 1, 0])
-        out = _pol_solve_block(ws, pol='IP')
-        np.testing.assert_array_equal(out, ws)
-
-    def test_multifreq_stokes_i_passthrough(self):
-        """Multifreq Stokes-I: 3-wide which_solve, non-pol mode -> identity."""
-        ws = np.array([1, 1, 1])
-        out = _pol_solve_block(ws, pol='I')
-        np.testing.assert_array_equal(out, ws)
-
-    def test_multifreq_pol_sliced(self):
-        """Multifreq pol: 10-wide which_solve, pol mode -> first 4 entries."""
-        ws = np.array([1, 1, 0, 0, 1, 1, 0, 0, 0, 0])
-        out = _pol_solve_block(ws, pol='IP')
-        np.testing.assert_array_equal(out, ws[:4])
-
-    def test_multifreq_pol_non_pol_mode_passthrough(self):
-        """If pol mode is not in POLARIZATION_MODES, do not slice even if length > 4."""
-        ws = np.array([1, 1, 1, 0, 0, 0, 0, 0, 0, 0])
-        out = _pol_solve_block(ws, pol='I')
-        np.testing.assert_array_equal(out, ws)
-
-    def test_pol_mode_short_which_solve_passthrough(self):
-        """Pol mode but 4-wide which_solve: no slicing (single-frequency case)."""
-        ws = np.array([1, 0, 0, 1])
-        out = _pol_solve_block(ws, pol='IV')
-        np.testing.assert_array_equal(out, ws)
-
-
 class TestComputeRegularizerTerm:
     """Routing parity between compute_regularizer_term and the legacy outer dispatchers.
 
@@ -3787,3 +3771,103 @@ class TestComputeRegularizerTerm:
         with pytest.raises(Exception, match="not recognized"):
             compute_regularizer_term(imvec, 'not_a_regularizer', mask)
 
+
+
+# ---------------------------------------------------------------------------
+# Direct-transform operator size warning.
+# ---------------------------------------------------------------------------
+
+
+def _direct_config(make_test_config):
+    return make_test_config(pol="I", mf=False)._replace(ttype="direct")
+
+
+def _chisqdata_warnings(obs, prior, dtype, config):
+    """Collect size warnings for one direct data term."""
+    mask = np.ones(prior.xdim * prior.ydim, dtype=bool)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        out = compute_chisqdata_term(obs, prior, mask, dtype, config)
+    return [w for w in rec
+            if issubclass(w.category, ehw.DirectMatrixSizeWarning)], out
+
+
+class TestDirectMatrixSizeWarning:
+    """The guard fires on the per-term total, once, and only on direct."""
+
+    def test_silent_at_the_shipped_default(self, obs_direct, gauss_prior,
+                                           make_test_config):
+        # An ordinary EHT-scale term stays below the default threshold.
+        got, _ = _chisqdata_warnings(obs_direct, gauss_prior, "vis",
+                                     _direct_config(make_test_config))
+        assert got == []
+
+    def test_default_threshold_sits_between_half_a_gigabyte_and_two(self):
+        # Absolute sizes pin both sides of the default without allocating them.
+        class _Stub:
+            def __init__(self, nbytes):
+                self.nbytes = nbytes
+
+        for total_gb, expected in [(0.5, 0), (2.0, 1)]:
+            half = int(total_gb * 1e9 / 2)
+            with warnings.catch_warnings(record=True) as rec:
+                warnings.simplefilter("always")
+                _warn_if_operator_oversized((_Stub(half), _Stub(half)), "cphase")
+            got = [w for w in rec
+                   if issubclass(w.category, ehw.DirectMatrixSizeWarning)]
+            assert len(got) == expected, (
+                f"{total_gb} GB term raised {len(got)} warnings at the default "
+                f"threshold of {ehc.DIRECT_MATRIX_WARN_GB} GB")
+
+    def test_warns_when_the_term_total_exceeds_the_threshold(
+            self, obs_direct, gauss_prior, make_test_config, monkeypatch):
+        # Threshold set just under what this term actually allocates.
+        cfg = _direct_config(make_test_config)
+        _, out = _chisqdata_warnings(obs_direct, gauss_prior, "vis", cfg)
+        nbytes = out[2].nbytes
+        monkeypatch.setattr(ehc, "DIRECT_MATRIX_WARN_GB", 0.5 * nbytes / 1e9)
+        got, _ = _chisqdata_warnings(obs_direct, gauss_prior, "vis", cfg)
+        assert len(got) == 1
+        assert f"{nbytes/1e9:.2f} GB" in str(got[0].message)
+        assert "nfft" in str(got[0].message)
+
+    def test_threshold_is_the_term_total_not_a_single_matrix(
+            self, obs_direct, gauss_prior, make_test_config, monkeypatch):
+        # The sum of cphase's three operators crosses the threshold.
+        cfg = _direct_config(make_test_config)
+        _, out = _chisqdata_warnings(obs_direct, gauss_prior, "cphase", cfg)
+        mats = out[2]
+        assert len(mats) == 3, "cphase should build three operators"
+        one, total = mats[0].nbytes, sum(m.nbytes for m in mats)
+        assert one < total
+        monkeypatch.setattr(ehc, "DIRECT_MATRIX_WARN_GB",
+                            0.5 * (one + total) / 1e9)
+        got, _ = _chisqdata_warnings(obs_direct, gauss_prior, "cphase", cfg)
+        assert len(got) == 1, "guard is measuring a single matrix, not the term"
+
+    def test_warns_once_per_term_not_once_per_matrix(
+            self, obs_direct, gauss_prior, make_test_config, monkeypatch):
+        monkeypatch.setattr(ehc, "DIRECT_MATRIX_WARN_GB", 1e-9)
+        for dtype in ("vis", "cphase", "logcamp"):
+            got, _ = _chisqdata_warnings(obs_direct, gauss_prior, dtype,
+                                         _direct_config(make_test_config))
+            assert len(got) == 1, f"{dtype} raised {len(got)} warnings"
+
+    @pytest.mark.parametrize("ttype", ["fast", "nfft"])
+    def test_silent_on_the_gridded_transforms(self, obs_direct, gauss_prior,
+                                              make_test_config, monkeypatch,
+                                              ttype):
+        # Gridded transforms have no dense operator to warn about.
+        monkeypatch.setattr(ehc, "DIRECT_MATRIX_WARN_GB", 1e-12)
+        cfg = make_test_config(pol="I", mf=False)._replace(ttype=ttype)
+        got, _ = _chisqdata_warnings(obs_direct, gauss_prior, "vis", cfg)
+        assert got == []
+
+    def test_documented_knob_actually_changes_the_threshold(
+            self, obs_direct, gauss_prior, make_test_config, monkeypatch):
+        # The documented module attribute must control the warning.
+        cfg = _direct_config(make_test_config)
+        monkeypatch.setattr(ehc, "DIRECT_MATRIX_WARN_GB", 1e-9)
+        assert len(_chisqdata_warnings(obs_direct, gauss_prior, "vis", cfg)[0]) == 1
+        monkeypatch.setattr(ehc, "DIRECT_MATRIX_WARN_GB", 1e6)
+        assert _chisqdata_warnings(obs_direct, gauss_prior, "vis", cfg)[0] == []
