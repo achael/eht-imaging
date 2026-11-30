@@ -1429,7 +1429,8 @@ def ftmatrix(pdim, xdim, ydim, uvlist, pulse=ehc.PULSE_DEFAULT, mask=[]):
 
     # changed the sign convention to agree with BU data (Jan 2017)
     # this is correct for a u,v definition from site 1-2 as (x1-x2)/lambda
-    # Match the old C order without a mask and F order with one. np.dot uses it.
+    # Match the old memory layout: C without a mask, F with one (the old
+    # [:, mask] slice returned F). BLAS sums in layout order, so this keeps np.dot bit-identical.
     uvlist = np.asarray(uvlist)
     npix = xdim*ydim
     if len(mask):

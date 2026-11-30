@@ -19,7 +19,6 @@ from ehtim.imaging.imager_backend import (
     ImagerInitState,
     MfConfig,
     RegParams,
-    _pol_solve_block,
     _warn_if_operator_oversized,
     compute_chisq_dict,
     compute_chisq_term,
