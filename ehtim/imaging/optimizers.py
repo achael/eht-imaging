@@ -228,21 +228,17 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
 
         init = (0, x_init, gt.init(x_init), jnp.inf, jnp.inf, jnp.inf)
         i, x, _, gnorm_loop, _, dval = jax.lax.while_loop(cond, body, init)
-        # One extra evaluation at the iterate we hand back. The loop carries the value and
-        # gradient from the START of the last step, so reporting those would describe x_{k-1}
-        # and could call a converged run truncated.
+        # the loop's value and gradient are from before its last step; re-evaluate at the x we return
         val, grad = vg(x)
         return x, val, i, jnp.linalg.norm(grad), dval, gnorm_loop
 
     x, val, nit, gnorm, dval, gnorm_loop = run(x0, aux)
     val, nit, gnorm, dval, gnorm_loop = float(val), int(nit), float(gnorm), float(dval), float(gnorm_loop)
 
-    # A non-finite value fails every comparison in cond, so the loop falls straight out and
-    # looks exactly like convergence. Check that first. dval is inf until the loop has run
-    # twice, so only trust it from there.
+    # A NaN fails every test in cond, so the loop exits as if converged; check that first.
+    # dval stays inf until the loop has run twice.
     if not np.isfinite(val) or not np.isfinite(gnorm) or (nit > 1 and not np.isfinite(dval)):
-        # scipy's L-BFGS-B answers a non-finite objective with status 2; 3 means success
-        # elsewhere in scipy (least_squares xtol), so do not reuse it.
+        # scipy's L-BFGS-B also uses status 2 for an abnormal stop
         success, status = False, 2
         message = "ABNORMAL: NON-FINITE OBJECTIVE OR GRADIENT"
     elif gnorm <= gtol or gnorm_loop <= gtol:

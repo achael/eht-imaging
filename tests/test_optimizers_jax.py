@@ -142,27 +142,13 @@ def test_unknown_optimizer_raises(make_opt_imager):
 
 
 # ============================== what the optax path reports ==============================
-# The driver returns a scipy OptimizeResult, so callers read .x/.fun/.success the same way for
-# every backend and Imager.make_image prints .fun as "J:". These pin that the report describes
-# the run that actually happened. A small quadratic is enough: the objective is incidental,
-# what is under test is the bookkeeping around the loop.
+# These check that the optax driver's OptimizeResult describes the run that actually happened.
+# A small quadratic is enough, since what is under test is the bookkeeping around the loop.
 OPTDICT = {"maxiter": 1, "ftol": 1e-12, "gtol": 1e-12, "maxcor": NHIST, "maxls": MAXLS}
 
 
 def _toy_builder(loss_fn):
-    """build_loss for the optax path, wrapping a plain jax scalar function.
-
-    Parameters
-    ----------
-    loss_fn : callable
-        jax scalar objective of one array argument.
-
-    Returns
-    -------
-    build : callable
-        Takes a device and returns (value_and_grad, loss, to_device, aux), the four-tuple
-        run_optimizer hands to the optax driver.
-    """
+    """build_loss for the optax path, from a plain jax scalar function."""
     import jax
     import jax.numpy as jnp
 
@@ -246,10 +232,8 @@ def test_zero_iterations_is_not_reported_as_success():
 
 
 def test_nonfinite_gradient_is_reported_as_failure():
-    # sqrt of a negative argument is NaN in value and derivative alike, so the very first
-    # evaluation is non-finite. Both while_loop conditions compare False against NaN, so the
-    # loop falls straight out; without an explicit check that is indistinguishable from having
-    # converged, and a NaN image comes back as a success.
+    # sqrt of a negative number is NaN in value and gradient, and NaN fails every loop test,
+    # so without an explicit check this run would come back as a success
     import jax.numpy as jnp
 
     def loss(x):
