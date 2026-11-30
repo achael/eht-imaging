@@ -336,7 +336,7 @@ class ImagerConfig(NamedTuple):
 
     JAX note: the string leaves (pol, ttype, transforms) cannot be traced, so jit a
     function that takes a config with ``static_argnames=('config',)``. Static
-    arguments must be hashable and ``transforms`` is a list, so pass
+    arguments must be hashable and ``transforms`` is an array, so pass
     ``config._replace(transforms=tuple(config.transforms))``.
     """
     pol: str                       # imager polarization mode ('I', 'IP', 'IV', 'IPV', 'QU', ...)
