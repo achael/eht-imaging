@@ -221,6 +221,22 @@ def test_converged_run_reports_success():
     assert res.fun == pytest.approx(0.0, abs=1e-12)
 
 
+def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
+    # momentum can pass the gradient test and then take one more step away from it;
+    # that run stopped on gtol, not on maxiter
+    import jax.numpy as jnp
+
+    def loss(x):
+        return jnp.sum(jnp.array([1.0, 25.0]) * (x - 3.0) ** 2)
+
+    optdict = {**OPTDICT, "maxiter": 5000, "gtol": 1e-4}
+    res = run_optimizer(optax.sgd(0.01, momentum=0.9), _toy_builder(loss), x0=np.zeros(2),
+                        optdict=optdict)
+    assert res.nit < optdict["maxiter"]
+    assert res.success is True
+    assert res.status == 0
+
+
 def test_zero_iterations_is_not_reported_as_success():
     res = run_optimizer("adam", _toy_builder(_quadratic()), x0=np.array([0.0, 0.0]),
                         optdict={**OPTDICT, "maxiter": 0})
