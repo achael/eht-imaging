@@ -93,8 +93,7 @@ def test_baseline_sharded_matches(obs_direct, gauss_im, gauss_prior, ttype, data
 @requires_2gpu
 @pytest.mark.slow
 def test_sharded_make_image_recovers(obs_direct, gauss_im, flat_prior, recovery_floors):
-    # shard=True needs an optax optimizer, so without one this test never ran; the guard on
-    # the floor itself is in test_optimizers_jax
+    # shard=True needs an optax optimizer
     out = _build_imager(obs_direct, gauss_im, flat_prior).make_image(
         shard=True, optimizer="optax-lbfgs", show_updates=False)
     assert _nxcorr(out.imvec, gauss_im.imvec) > recovery_floors.floor

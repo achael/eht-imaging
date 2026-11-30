@@ -37,7 +37,7 @@ def _nxcorr(a, b):
 def make_opt_imager(obs_direct, gauss_im, flat_prior):
     """Factory: a fresh Stokes-I imager per call (make_image mutates the imager).
 
-    Init and prior are both featureless, so the reconstruction has to come from the data.
+    Both the start and the prior are flat, so the image has to come from the data.
     """
     def build(maxit=100):
         return eh.imager.Imager(
@@ -74,8 +74,7 @@ def test_classify_optimizer():
 
 
 def test_device_vg_matches_host(make_opt_imager):
-    # both jax factories agree with each other and with the numpy analytic, which catches an
-    # error the two jax factories would share
+    # Both jax builders must also match the numpy analytic gradient
     imgr = make_opt_imager()
     imgr.check_params()
     imgr.check_limits()
@@ -125,8 +124,8 @@ def test_optax_lbfgs_recovers(make_opt_imager, gauss_im, recovery_floors):
 
 @pytest.mark.slow
 def test_custom_gradient_transformation_recovers(make_opt_imager, gauss_im, recovery_floors):
-    # any optax GradientTransformation works through the optax path. adam is first-order, so
-    # it lands well short of L-BFGS at the same iteration count.
+    # any optax GradientTransformation works through the optax path; adam is first-order, so
+    # it gets a lower floor
     out = make_opt_imager().make_image(optimizer=optax.adam(3e-2), show_updates=False)
     assert _nxcorr(out.imvec, gauss_im.imvec) > recovery_floors.first_order
 
@@ -144,11 +143,11 @@ def test_custom_callable_recovers(make_opt_imager, gauss_im, recovery_floors):
 
 
 def test_recovery_floors_are_not_vacuous(flat_prior, gauss_im, recovery_floors):
-    """The recovery tests above must start from an image that carries none of the source.
+    """The recovery tests must start from an image with none of the source's structure.
 
-    Checked on the fixture, not a maxit=0 run: scipy takes one line search even then.
+    Checked on the fixture, since scipy takes a step even with maxit=0.
     """
-    # a featureless image has zero variance, so _nxcorr returns its 0.0 guard value
+    # A flat image has zero variance, so _nxcorr returns 0
     start = _nxcorr(flat_prior.imvec, gauss_im.imvec)
     assert start < recovery_floors.no_op_ceiling, (
         f"the starting image scores {start:.3f} against the truth, so the recovery floors "

@@ -193,9 +193,9 @@ def gauss_prior(gauss_im):
 
 @pytest.fixture(scope="session")
 def recovery_floors():
-    """nxcorr floors for the recovery tests, from a flat start at maxit=100.
+    """Return nxcorr floors for the recovery tests, which start from a flat image.
 
-    Measured: scipy 0.893, optax-lbfgs 0.879, callable CG 0.887, adam 0.530; flat scores 0.0.
+    At maxit=100 L-BFGS reaches about 0.88 and adam about 0.53, so adam gets a lower floor.
     """
     from types import SimpleNamespace
     return SimpleNamespace(floor=0.80, first_order=0.45, no_op_ceiling=0.30)
@@ -203,10 +203,9 @@ def recovery_floors():
 
 @pytest.fixture(scope="session")
 def flat_prior(gauss_im):
-    """A featureless image at the same total flux, for recovery tests.
+    """Return a flat image with the same total flux as the test source.
 
-    `gauss_prior` already scores nxcorr 0.989 against the truth. Needs a `vis` term to fix the
-    absolute phase; closure-only data can't converge from flat, so use `wide_prior` there.
+    Needs a `vis` term to fix the absolute phase; use `wide_prior` for closure-only data.
     """
     import numpy as np
 
@@ -217,9 +216,9 @@ def flat_prior(gauss_im):
 
 @pytest.fixture(scope="session")
 def wide_prior(gauss_im):
-    """A 100 uas Gaussian built independently of the truth, for closure-data recovery tests.
+    """Return a 100 uas Gaussian start for closure-only recovery tests.
 
-    Carries none of the source's structure but lets closure data lock on. Scores 0.828.
+    It has none of the source's structure but is close enough for closure data to converge.
     """
     im = gauss_im.copy()
     im.imvec = 0.0 * im.imvec

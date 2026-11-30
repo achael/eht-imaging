@@ -374,8 +374,7 @@ def _nxcorr(a, b):
 
 @pytest.mark.slow
 def test_make_image_use_jax_recovers_and_matches_numpy(obs_direct, gauss_im, wide_prior):
-    # starts from an independent 100 uas Gaussian: from a blur of the truth, a zero jax
-    # gradient would return the start, clear any threshold and still match numpy
+    # Start from an independent Gaussian rather than a blur of the truth, so the test can fail
     def recon(use_jax):
         imgr = eh.imager.Imager(
             obs_direct, wide_prior, prior_im=wide_prior, flux=gauss_im.total_flux(),
@@ -387,11 +386,11 @@ def test_make_image_use_jax_recovers_and_matches_numpy(obs_direct, gauss_im, wid
     truth = gauss_im.imvec
     start = _nxcorr(wide_prior.imvec, truth)
     im_np, im_jx = recon(False), recon(True)
-    # small margins on purpose: this catches a path that returns the start unchanged, while
-    # convergence drifts ~0.1 across scipy versions (measured: start 0.828, numpy/jax 0.97)
-    assert _nxcorr(im_jx, truth) > start + 0.02   # jax recon moves toward the source
-    assert _nxcorr(im_np, truth) > start + 0.02   # and so does numpy, else parity is trivial
-    assert _nxcorr(im_jx, im_np) > 0.95           # jax matches numpy, the sharp assertion here
+    # Small margins: these catch a run that returns the start unchanged, while convergence
+    # varies by about 0.1 between scipy versions
+    assert _nxcorr(im_jx, truth) > start + 0.02   # jax moves toward the source
+    assert _nxcorr(im_np, truth) > start + 0.02   # so does numpy
+    assert _nxcorr(im_jx, im_np) > 0.95           # jax matches numpy
 
 
 # ============================== GPU ==============================

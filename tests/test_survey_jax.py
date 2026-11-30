@@ -55,7 +55,7 @@ def test_survey_runs_and_shapes(obs_direct, gauss_im, gauss_prior):
 
 
 def test_survey_grid_changes_the_reconstruction(obs_direct, gauss_im, gauss_prior):
-    """The grid must reach the objective: the checks above pass for any four images at all."""
+    """Each swept weight must change the reconstruction."""
     from ehtim.imaging.survey_gpu import run_survey_gpu
     tvs, simples = np.array([1.0, 100.0]), np.array([1.0, 50.0])
     images, _, rec, _ = run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
@@ -63,8 +63,7 @@ def test_survey_grid_changes_the_reconstruction(obs_direct, gauss_im, gauss_prio
     np.testing.assert_allclose(np.sort(np.unique(rec["tv"])), tvs)
     np.testing.assert_allclose(np.sort(np.unique(rec["simple"])), simples)
 
-    # meshgrid(indexing="ij") over (tv, simple): rows 0,1 share tv and differ in simple;
-    # rows 0,2 share simple and differ in tv. Both weights must move the reconstruction.
+    # Rows 0 and 1 differ only in simple; rows 0 and 2 differ only in tv
     for a, b, label in ((0, 1, "simple"), (0, 2, "tv")):
         spread = np.max(np.abs(images[a] - images[b])) / np.max(np.abs(images[0]))
         assert spread > 1e-3, f"{label} did not change the image (max rel diff {spread:.2e})"
@@ -86,8 +85,7 @@ def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):
     from ehtim.imaging.survey_gpu import run_survey_gpu
     imgr = _imager(obs_direct, gauss_im, gauss_prior)
     imgr.init_imager()
-    # pin the start: prior_fwhm also sets init_next, so otherwise the rows differ before any
-    # iteration and the spread below would measure the starting images
+    # Use the same start for every row, since prior_fwhm also changes init_next
     x0 = np.asarray(imgr._init_vec, float)
     images, objval, rec, chis = run_survey_gpu(imgr, weight_grid={"tv": np.array([1.0, 10.0])},
                                                prior_fwhm=[40.0, 60.0], maxit=8, x0=x0)
@@ -95,8 +93,7 @@ def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):
     assert rec["tv"].shape == (4,) and set(np.unique(rec["prior_fwhm"])) == {40.0, 60.0}
     assert chis["vis"].shape == (4,) and np.all(np.isfinite(images))
 
-    # rec["prior_fwhm"] echoes the caller's own list, so it proves nothing. Rows 0 and 2 are
-    # the same tv weight at fwhm 40 vs 60.
+    # Rows 0 and 2 have the same tv weight and prior fwhm 40 and 60
     spread = np.max(np.abs(images[0] - images[2])) / np.max(np.abs(images[0]))
     assert spread > 1e-6, f"prior_fwhm 40 and 60 gave the same image (max rel diff {spread:.2e})"
 
@@ -111,16 +108,15 @@ def test_survey_sys_noise_outer_axis_and_restore(obs_direct, gauss_im, gauss_pri
     images, objval, rec, _ = run_survey_gpu(imgr, weight_grid={"tv": np.array([1.0])},
                                             sys_noise=[0.0, 0.05], maxit=8)
     assert images.shape[0] == 2 and set(np.unique(rec["sys_noise"])) == {0.0, 0.05}
-    # a sys_noise sweep only swaps obslist_next, so checking prior_next alone could not fail
+    # The survey must restore all three settings
     assert imgr.prior_next is base_prior
     assert imgr.init_next is base_init
     assert imgr.obslist_next == base_obs
 
-    # restoring the attributes is not enough: the cached sigmas must come back too, or the
-    # caller images the last grid point's inflated errors
+    # The cached sigmas must be restored too, not just the settings
     imgr.init_imager()
     np.testing.assert_allclose(imgr._data_tuples["vis"][1], base_sigma, rtol=1e-12)
 
-    # sys_noise inflates the errors, so the two rows must not be the same reconstruction
+    # sys_noise inflates the errors, so the two rows must differ
     spread = np.max(np.abs(images[0] - images[1])) / np.max(np.abs(images[0]))
     assert spread > 1e-6, f"sys_noise made no difference (max rel diff {spread:.2e})"
