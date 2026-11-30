@@ -3472,7 +3472,7 @@ def embed(imvec, mask, clipfloor=0., randomfloor=False):
     mbool = mask.astype(bool)
     on = mbool.nonzero()[0]
     off = (~mbool).nonzero()[0]
-    if randomfloor:  # prevent total variation gradient singularities
+    if randomfloor:  # scales clipfloor, so still zero at the default clipfloor=0
         floor = clipfloor * np.abs(np.random.default_rng(_FLOOR_SEED).normal(size=len(off)))
     else:
         floor = np.full(len(off), clipfloor)
@@ -3514,8 +3514,7 @@ def embed_imarr(imarr, mask, clipfloor=0., randomfloor=False):
         Value placed at non-mask pixels when `randomfloor=False`. Default 0.0.
     randomfloor : bool, optional
         If True, non-mask pixels get `clipfloor * |N(0, 1)|` instead of a
-        constant. Used to break gradient singularities in total-variation
-        regularizers. Default False.
+        constant, which is still zero at the default `clipfloor=0`. Default False.
 
     Returns
     -------

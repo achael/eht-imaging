@@ -66,10 +66,8 @@ JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 MEANPOL_INIT = 0.2     # mean polarization fraction
 SIGMAPOL_INIT = 1.e-2  # perturbation scale
 
-# Whether mask-embedding under fast/nfft fills non-mask pixels with random
-# noise (vs a constant clipfloor). Set True historically to break TV-regularizer
-# gradient singularities; the newer `epsilon_tv` mechanism likely makes this
-# unnecessary -- revisit once epsilon_tv coverage is broader.
+# randomfloor for the regularizers' mask embedding under fast/nfft. The random fill is
+# clipfloor * |N(0,1)| and these calls leave clipfloor at 0, so it fills zeros either way.
 EMBED_RANDOMFLOOR = True
 
 # `logamp` aliases `amp` (same data product). Pol dtypes have no `fast`.
