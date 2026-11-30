@@ -524,14 +524,14 @@ class Imager:
             raise ValueError(
                 "shard=True runs the sharded objective on-device, which needs an optax "
                 "optimizer; pass optimizer='optax-lbfgs-bt' (or another optax optimizer).")
-        # sharded nfft runs can hang in a CUDA driver livelock while creating cuFFT plans, and
-        # the zoom line search evaluates more often than backtracking, so it hangs more
+        # Sharded nfft runs can hang while creating cuFFT plans, and the zoom line search makes
+        # more objective evaluations than backtracking
         if (shard and self._config.ttype == 'nfft' and isinstance(optimizer, str)
                 and optimizer.lower() == 'optax-lbfgs'):
             warnings.warn(
-                "shard=True with optimizer='optax-lbfgs' on ttype='nfft' hangs more often: the "
-                "zoom line search creates more cuFFT plans, and plan creation can hit a CUDA "
-                "driver livelock. Use optimizer='optax-lbfgs-bt'.",
+                "shard=True with ttype='nfft' can hang in the CUDA driver while creating cuFFT "
+                "plans, and optimizer='optax-lbfgs' makes this more likely; use "
+                "optimizer='optax-lbfgs-bt' instead.",
                 ehw.ShardedLineSearchWarning, stacklevel=2)
         # (the optax path builds the jax objective itself in build_vg_ondevice below, so the
         #  user's use_jax flag is irrelevant there and is left untouched.)

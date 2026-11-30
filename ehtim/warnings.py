@@ -61,10 +61,9 @@ class MixedPolUnpackNaNWarning(UserWarning):
 class ShardedLineSearchWarning(UserWarning):
     """Emitted when a sharded nfft run uses the zoom line search (optimizer='optax-lbfgs').
 
-    Every sharded nfft evaluation creates cuFFT plans, and plan creation can livelock in
-    the CUDA driver (seen on Blackwell). Zoom evaluates more often per step than
-    backtracking: on 2 GPUs a three-term objective hung 14/16 runs with zoom and 2/16 with
-    optimizer='optax-lbfgs-bt'. Suppressible:
+    Creating cuFFT plans can hang inside the CUDA driver on some GPUs, and each sharded nfft
+    evaluation creates plans. The zoom line search evaluates the objective more often than
+    backtracking (optimizer='optax-lbfgs-bt'), so it is more likely to hang. Suppressible:
 
         warnings.filterwarnings(
             'ignore', category=ehtim.warnings.ShardedLineSearchWarning

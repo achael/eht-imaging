@@ -98,10 +98,7 @@ def test_baseline_sharded_matches(obs_direct, gauss_im, gauss_prior, ttype, data
 @requires_2gpu
 @pytest.mark.slow
 def test_sharded_make_image_recovers(obs_direct, gauss_im, gauss_prior):
-    # shard=True requires an optax optimizer; without one this raised before it ever
-    # reached build_mesh, so this test had never actually run a sharded reconstruction.
-    # optax-lbfgs-bt is what the guard recommends, and ttype here is 'direct', so this
-    # exercises the recommendation end to end without touching the nfft livelock path.
+    # shard=True needs an optax optimizer; use the recommended one
     out = _build_imager(obs_direct, gauss_im, gauss_prior).make_image(
         shard=True, optimizer="optax-lbfgs-bt", show_updates=False)
     assert _nxcorr(out.imvec, gauss_im.imvec) > NXCORR_FLOOR
@@ -140,8 +137,8 @@ def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im):
 
 
 # ---------------------------------------------------------------------------
-# Sharded nfft with closure terms, on the recommended optimizer. The CUDA driver livelock
-# can still strike (~2/16 with backtracking), so a timeout skips; wrong values fail.
+# Sharded nfft with closure terms. The driver hang can still happen with backtracking, so a
+# timeout skips the test; wrong values fail it.
 # ---------------------------------------------------------------------------
 
 SHARDED_NFFT_BUDGET_S = 180
@@ -151,9 +148,9 @@ SHARDED_NFFT_BUDGET_S = 180
 @pytest.mark.parametrize("dterm", [{"cphase": 1}, {"amp": 1, "cphase": 1}],
                          ids=["cphase", "amp+cphase"])
 def test_sharded_nfft_closures_compile_in_reasonable_time(dterm, tmp_path):
-    """A closure term under shard+nfft works on the recommended optimizer.
+    """Run closure terms with shard=True and ttype='nfft' on the recommended optimizer.
 
-    Runs in a subprocess so a driver livelock costs this test, not the whole session.
+    Runs in a subprocess so a hang only affects this test.
     """
     import subprocess
     import sys
@@ -191,15 +188,14 @@ def test_sharded_nfft_closures_compile_in_reasonable_time(dterm, tmp_path):
 
 
 def test_shard_guard_recommends_the_backtracking_optimizer(obs_direct, gauss_im, gauss_prior):
-    # The guard used to name optax-lbfgs, the zoom variant that hangs on exactly
-    # the configuration it gates.
+    # The error message should recommend the backtracking optimizer
     imgr = _build_imager(obs_direct, gauss_im, gauss_prior)
     with pytest.raises(ValueError, match="optax-lbfgs-bt"):
         imgr.make_image_I(shard=True, show_updates=False)
 
 
 def test_shard_with_zoom_linesearch_warns(obs_direct, gauss_im, gauss_prior):
-    # recommend rather than override, like the guard above
+    # Warn instead of switching the optimizer the caller chose
     import ehtim.warnings as ehw
     imgr = eh.imager.Imager(obs_direct, gauss_prior, prior_im=gauss_prior,
                             flux=gauss_im.total_flux(), data_term={"vis": 1},
@@ -210,14 +206,14 @@ def test_shard_with_zoom_linesearch_warns(obs_direct, gauss_im, gauss_prior):
             imgr.make_image_I(shard=True, optimizer="optax-lbfgs", maxit=1,
                               show_updates=False)
         except Exception:
-            pass          # only the warning is under test; the run itself may fail
+            pass  # only the warning is tested; the run itself may fail
     got = [w for w in rec if issubclass(w.category, ehw.ShardedLineSearchWarning)]
     assert len(got) == 1, f"expected one line-search warning, got {len(got)}"
     assert "optax-lbfgs-bt" in str(got[0].message)
 
 
 def test_shard_with_zoom_on_direct_does_not_warn(obs_direct, gauss_im, gauss_prior):
-    # the livelock is in cuFFT plan creation, which only the nfft path does
+    # Only the nfft path creates cuFFT plans, so a direct run should not warn
     import ehtim.warnings as ehw
     imgr = _build_imager(obs_direct, gauss_im, gauss_prior)
     with warnings.catch_warnings(record=True) as rec:
