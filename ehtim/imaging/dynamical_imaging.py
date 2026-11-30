@@ -2031,8 +2031,8 @@ maxit=200, J_factor = 0.001, stop=1.0e-10, ipynb=False, refresh_interval = 1000,
             Frames[i] = np.exp(log_Frames[i])*(embed_mask_List[i].reshape((N_ypix, N_xpix)))
             init_i += cur_len
 
-        s1 = s2 = s_dS = s_dF = np.zeros(N_freq*N_frame*cur_len)
-        s_dynamic_grad = cm_grad = flux_grad = np.zeros(N_freq*N_frame*N_xpix*N_ypix)
+        s1, s2, s_dS, s_dF = (np.zeros(N_freq*N_frame*cur_len) for _ in range(4))
+        s_dynamic_grad, cm_grad, flux_grad = (np.zeros(N_freq*N_frame*N_xpix*N_ypix) for _ in range(3))
         s_multifreq = 0.0
 
         # Multifrequency part

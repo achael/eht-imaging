@@ -238,3 +238,23 @@ class TestDynamicalImagers:
                                            [[gauss_prior, gauss_prior]] * 2,
                                            gauss_prior, ttype="direct")
         assert np.isfinite(captured_objective["fun"](captured_objective["x0"]))
+
+    def test_multifreq_regularizer_gradient_matches_finite_difference(
+            self, obs_direct, gauss_prior, captured_objective):
+        """Each regularizer term adds its own gradient, with no data term to hide it."""
+        r_dt = {"alpha": 1.0, "metric": "SymKL", "sigma_dt": 0.0, "p": 2.0}
+        with pytest.raises(_StopAtMinimize):
+            di.multifreq_dynamical_imaging(
+                [[obs_direct, obs_direct]] * 2, [[gauss_prior, gauss_prior]] * 2,
+                gauss_prior, alpha_d1=0.0, alpha_s1=1.0, alpha_s2=1.0,
+                entropy1="tv2", entropy2="l1", alpha_dF=1.0, R_dt=r_dt,
+                ttype="direct")
+        fun, jac = captured_objective["fun"], captured_objective["jac"]
+        rng = np.random.default_rng(0)
+        x = captured_objective["x0"] + 0.05 * rng.standard_normal(captured_objective["x0"].size)
+        step = 1e-6
+        for i in rng.choice(x.size, 10, replace=False):
+            dx = np.zeros_like(x)
+            dx[i] = step
+            fd = (fun(x + dx) - fun(x - dx)) / (2 * step)
+            assert jac(x)[i] == pytest.approx(fd, rel=1e-4, abs=1e-9)
