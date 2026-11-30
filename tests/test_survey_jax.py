@@ -87,13 +87,12 @@ def test_survey_sys_noise_outer_axis_and_restore(obs_direct, gauss_im, gauss_pri
 
 
 # ---------------------------------------------------------------------------
-# L-BFGS history size: the state is ~2m+3 image vectors per grid point (3.22 MiB each at
-# m=50 and 4096 px), and it used to be a module constant callers couldn't change.
+# L-BFGS history size (maxcor)
 # ---------------------------------------------------------------------------
 
 
 def _spy_on_optdict(monkeypatch):
-    """Capture the option dict survey_gpu hands to resolve_optax."""
+    """Record the options that survey_gpu passes to resolve_optax."""
     from ehtim.imaging import survey_gpu
     seen = {}
     real = survey_gpu.resolve_optax
@@ -116,7 +115,7 @@ def test_survey_lbfgs_history_defaults_to_the_module_constant(
 
 
 def test_survey_lbfgs_history_is_tunable(obs_direct, gauss_im, gauss_prior, monkeypatch):
-    # The point of the knob: a large grid can trade convergence for memory.
+    # A smaller maxcor uses less memory per grid point
     from ehtim.imaging.survey_gpu import run_survey_gpu
     seen = _spy_on_optdict(monkeypatch)
     run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
@@ -125,7 +124,7 @@ def test_survey_lbfgs_history_is_tunable(obs_direct, gauss_im, gauss_prior, monk
 
 
 def test_survey_passes_maxcor_to_the_optimizer(obs_direct, gauss_im, gauss_prior, monkeypatch):
-    # the knob has to reach resolve_optax through _inner_survey, not just exist
+    # maxcor must reach resolve_optax through _inner_survey
     import ehtim.imaging.survey_gpu as sg
     seen, real = [], sg.resolve_optax
 
@@ -141,8 +140,7 @@ def test_survey_passes_maxcor_to_the_optimizer(obs_direct, gauss_im, gauss_prior
 
 @pytest.mark.parametrize("name", ["optax-lbfgs", "optax-lbfgs-bt"])
 def test_survey_maxcor_sizes_the_optimizer_state(name):
-    # go through resolve_optax, where "maxcor" becomes optax's memory_size; calling optax
-    # directly would pass even if resolve_optax ignored the knob
+    # Go through resolve_optax, which maps maxcor to optax's memory_size
     pytest.importorskip("optax")
     import jax.numpy as jnp
 
@@ -154,7 +152,7 @@ def test_survey_maxcor_sizes_the_optimizer_state(name):
         st = gt.init(jnp.zeros(4096, dtype=jnp.float64))
         return sum(np.asarray(x).nbytes for x in jax.tree_util.tree_leaves(st))
 
-    # L-BFGS state is ~(2m+3) copies of the vector, so 50 must dominate 5.
+    # The L-BFGS state holds about 2m+3 vectors, so m=50 must use more memory than m=5
     small, large = state_bytes(5), state_bytes(50)
     assert large > 4 * small, (
         f"maxcor should size the state through resolve_optax: "
@@ -162,8 +160,7 @@ def test_survey_maxcor_sizes_the_optimizer_state(name):
 
 
 def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, gauss_prior):
-    # A shorter history converges more slowly, but must still reconstruct: an
-    # all-zero or noise result would pass a shape-and-finiteness check.
+    # A short history converges more slowly but must still give a sensible image
     from ehtim.imaging.survey_gpu import run_survey_gpu
     imgs, objs, _, chis = run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
                                          weight_grid={"tv": np.array([1.0, 10.0])},
@@ -180,8 +177,7 @@ def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, gauss_p
 
 @pytest.mark.parametrize("bad", [0, -1, 7.9, None])
 def test_survey_rejects_a_nonsense_maxcor(obs_direct, gauss_im, gauss_prior, bad):
-    # Without this these reach optax (or int()) only after run_survey_gpu has
-    # already rebuilt the prior and re-noised the observations for grid point 1.
+    # Bad values must raise before the survey changes any imager settings
     from ehtim.imaging.survey_gpu import run_survey_gpu
     with pytest.raises((ValueError, TypeError)):
         run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),

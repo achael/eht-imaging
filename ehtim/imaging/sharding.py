@@ -83,8 +83,8 @@ def build_mesh(devices=None, axis="shard"):
 def _sharded_padded(row_of, n_total, n_real, tail, dtype, sharding, fill):
     """Build a sharded (n_total, *tail) array, taking real rows from `row_of`.
 
-    Rows `n_real:` are `fill`. Built shard by shard so no device holds the whole array, which
-    `jnp.asarray(padded)` would put on device 0 first. Assumes the leading axis is sharded.
+    Rows from `n_real` on are set to `fill`. Each shard is built separately, so no single
+    device holds the whole array. Assumes the leading axis is the sharded one.
     """
     import jax
 
@@ -100,23 +100,23 @@ def _sharded_padded(row_of, n_total, n_real, tail, dtype, sharding, fill):
 
 
 def stack_channels_on_device(per_channel, nf_pad, sharding, fill):
-    """Stack per-channel arrays onto the channel axis, assembled per shard.
+    """Stack per-channel arrays along a new channel axis, building each shard separately.
 
-    Channels beyond `len(per_channel)` are padded with `fill`; the caller's validity mask
-    zeroes their contribution.
+    Channels beyond ``len(per_channel)`` are filled with `fill`; the caller's validity mask
+    removes their contribution.
 
     Parameters
     ----------
     per_channel : sequence of np.ndarray
         One array per real channel, all the same shape.
     nf_pad : int
-        Padded channel count, a multiple of the mesh size. Must be >= the number
-        of real channels.
+        Padded channel count, a multiple of the mesh size and at least the number of real
+        channels.
     sharding : jax.sharding.Sharding
         Sharding for the (nf_pad, *tail) result, channel axis first.
     fill : scalar
-        Value for padded channels. Only the sigma fill matters: a zero sigma makes the objective
-        NaN before the validity mask applies, so the frequency path fills sigma with 1.
+        Value for the padded channels. Use 1 for sigma, since a zero sigma makes the objective
+        NaN before the validity mask is applied.
 
     Returns
     -------

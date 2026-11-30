@@ -12,7 +12,7 @@ import pytest
 import ehtim as eh
 from ehtim.imaging.imager_backend import make_value_and_grad_jax
 
-# `gpu` rides on requires_2gpu, not the module, so the CPU stacking tests below still run
+# Only tests with requires_2gpu are marked `gpu`, so the CPU stacking tests below still run
 pytestmark = pytest.mark.jax
 
 jax = pytest.importorskip("jax")
@@ -23,7 +23,7 @@ try:
 except RuntimeError:
     _N_GPU = 0
 def requires_2gpu(fn):
-    """Mark a test as needing >= 2 GPUs: `gpu` for selection, skipif for safety."""
+    """Mark a test as needing at least 2 GPUs."""
     return pytest.mark.gpu(
         pytest.mark.skipif(_N_GPU < 2, reason="needs >= 2 GPUs")(fn))
 
@@ -102,8 +102,7 @@ def test_sharded_make_image_recovers(obs_direct, gauss_im, gauss_prior):
     assert _nxcorr(out.imvec, gauss_im.imvec) > NXCORR_FLOOR
 
 
-# nchan=2 on 2 devices pads nothing; nchan=3 pads to 4, the only case that exercises the
-# sigma fill (a 0 there makes the objective NaN)
+# On 2 devices nchan=3 is padded to 4 channels, which tests the padding; nchan=2 is not padded
 @requires_2gpu
 @pytest.mark.parametrize("freqs", [(220e9, 240e9), (220e9, 230e9, 240e9)],
                          ids=["nchan2-unpadded", "nchan3-padded"])
@@ -139,13 +138,12 @@ def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im, freqs):
 
 
 # ---------------------------------------------------------------------------
-# Channel stacking (CPU-runnable: no GPU, no mesh). The operators used to be stacked on
-# the host and device_put whole, landing the full stack on device 0 first.
+# Channel stacking (runs on CPU)
 # ---------------------------------------------------------------------------
 
 
 def _naive_host_stack(per, nf_pad, fill):
-    """The pre-existing build, kept as the value reference."""
+    """Stack the channels the old way, as a reference for the values."""
     first = np.asarray(per[0])
     out = np.full((nf_pad,) + first.shape, fill, dtype=first.dtype)
     for i, a in enumerate(per):
@@ -177,12 +175,9 @@ def test_stack_channels_preserves_dtype_and_shape():
 
 @pytest.mark.parametrize("ndev,n_real,nf_pad", [(4, 4, 4), (4, 3, 4), (4, 6, 8), (2, 3, 4)])
 def test_stack_channels_matches_the_host_stack_across_a_real_mesh(ndev, n_real, nf_pad):
-    """Values over a genuinely partitioned mesh, not SingleDeviceSharding.
+    """Check the values on a mesh of several CPU devices.
 
-    SingleDeviceSharding hands the callback the whole axis, so the shard loop
-    degenerates and index-arithmetic bugs (an i/j swap, an off-by-one in the
-    real-vs-padded test) cannot show up. Forcing CPU devices exercises the real
-    branch without needing a GPU.
+    A single device gets the whole axis in one shard, which would hide indexing bugs.
     """
     import subprocess
     import sys
@@ -215,16 +210,7 @@ def test_stack_channels_matches_the_host_stack_across_a_real_mesh(ndev, n_real, 
 
 @requires_2gpu
 def test_stack_channels_does_not_spike_one_device():
-    """The saving is on device, not host.
-
-    The previous build did jnp.asarray(padded_stack) before applying the
-    sharding, which lands the whole stack on the default device and then
-    reshards: device 0 peaks at several times its share, and the factor grows
-    with the device count. Host cost is unchanged either way, because jax
-    materializes every addressable shard before transferring -- an earlier
-    version of this test asserted a host saving and only passed because its
-    subprocess ran in complex64.
-    """
+    """The per-shard build lowers peak device memory; host memory is unchanged."""
     import jax.numpy as jnp
     from jax.sharding import Mesh, NamedSharding
     from jax.sharding import PartitionSpec as P
@@ -239,7 +225,7 @@ def test_stack_channels_does_not_spike_one_device():
 
     def peak_after(build):
         for d in devs:
-            d.memory_stats()  # touch before measuring
+            d.memory_stats()  # initialize the stats before measuring
         out = build()
         out.block_until_ready()
         pk = devs[0].memory_stats()["peak_bytes_in_use"]

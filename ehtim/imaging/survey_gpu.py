@@ -25,7 +25,7 @@ from ehtim.imaging.imager_backend import (
 )
 from ehtim.imaging.optimizers import optimize_fixed, resolve_optax
 
-NHIST = 50   # default optax-lbfgs memory; override per call with maxcor=
+NHIST = 50   # default L-BFGS history length; override with maxcor
 MAXLS = 5    # zoom line-search cap; small so vmap doesn't pay the batch-worst-case every step
 
 
@@ -118,10 +118,10 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     x0, optimizer, device
         Shared start vector, optax optimizer name/GradientTransformation, jax device.
     maxcor : int, optional
-        L-BFGS history length (default `NHIST`). The state is 2*maxcor+3 image vectors per grid
-        point (3.22 MiB at 50 and 4096 px), so lower it when a big grid won't fit. A shorter
-        history converges more slowly (median chi^2 0.41 at 50 vs 0.60 at 10, 4096 px, 30
-        iterations). Ignored by first-order optimizers and by a GradientTransformation you build.
+        L-BFGS history length (default `NHIST`). The optimizer state holds 2*maxcor+3
+        image-sized vectors per grid point, so lower it if a large grid does not fit in memory;
+        a shorter history converges more slowly. Ignored by first-order optimizers and by a
+        user-supplied GradientTransformation.
 
     Returns
     -------
