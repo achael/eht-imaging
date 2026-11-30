@@ -1323,7 +1323,7 @@ def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
 
     # No single stacklevel points at user code for both Imager() and direct calls
     warnings.warn(
-        f"{', '.join(ignored)} does not reach the polarimetric data terms {pol_terms}; "
+        f"the polarimetric data terms {pol_terms} ignore {', '.join(ignored)}; "
         f"data weighting only applies to the Stokes-I terms.",
         ehw.PolWeightingIgnoredWarning, stacklevel=2)
 

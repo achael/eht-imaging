@@ -577,7 +577,7 @@ class TestPolWeightingWarning:
         # Check that the message names the setting that was ignored
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingIgnoredWarning,
-                          match=rf"{re.escape(expect)} does not reach the polarimetric"):
+                          match=rf"ignore {re.escape(expect)};"):
             self._imager(obs, gauss_im_pol, **setting).init_imager()
 
     @pytest.mark.parametrize("kwargs", [{}, {"snrcut": {"amp": 5.0}}],
