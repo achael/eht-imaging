@@ -8,8 +8,8 @@ import ehtim as eh
 from ehtim.imaging.patch_prior import NATURAL_PRIOR_FILE, patchPrior
 
 
-def test_natural_prior_ships_with_package():
-    """The default patch model sits next to the module, so it is in the installed package."""
+def test_natural_prior_default_is_next_to_module():
+    """The default patch model path does not depend on the working directory."""
     assert os.path.isfile(NATURAL_PRIOR_FILE)
     assert os.path.dirname(NATURAL_PRIOR_FILE) == os.path.dirname(os.path.abspath(eh.imaging.patch_prior.__file__))
 

@@ -17,7 +17,7 @@ import scipy.io
 
 import ehtim.image as image
 
-# Default patch model, shipped with the package.
+# Default patch model, next to this module in a source or editable install.
 NATURAL_PRIOR_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'naturalPrior.mat')
 
 def patchPrior(im, beta, patchPriorFile=NATURAL_PRIOR_FILE, patchSize=8 ):

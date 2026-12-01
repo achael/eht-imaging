@@ -87,9 +87,6 @@ script-files = [                    # replaces scripts=[...] — installs raw sc
     "scripts/imgsum.py",
 ]
 
-[tool.setuptools.package-data]
-"ehtim.imaging" = ["naturalPrior.mat"]
-
 # --- pytest ---
 
 [tool.pytest.ini_options]
