@@ -42,6 +42,9 @@ extensions = ['sphinx.ext.autodoc',
     'sphinx.ext.githubpages',
     'sphinx.ext.napoleon']
 
+# Optional dependencies the docs build does not install.
+autodoc_mock_imports = ['plotly']
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']
 
