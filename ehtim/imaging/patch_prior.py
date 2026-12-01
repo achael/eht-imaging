@@ -13,12 +13,17 @@ from __future__ import division
 from builtins import map
 from builtins import range
 
+import os
+
 from matplotlib import pyplot as plt
 import ehtim.image as image
 import scipy.io
 import numpy as np
 
-def patchPrior(im, beta, patchPriorFile='naturalPrior.mat', patchSize=8 ):
+# Default patch model, shipped with the package.
+NATURAL_PRIOR_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'naturalPrior.mat')
+
+def patchPrior(im, beta, patchPriorFile=NATURAL_PRIOR_FILE, patchSize=8 ):
 
     # load data
     ldata = scipy.io.loadmat(patchPriorFile)
