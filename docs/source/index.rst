@@ -51,7 +51,7 @@ The package contains several primary classes for loading, simulating, and manipu
 Installation
 ------------
 
-The latest development version (`1.4 <https://github.com/achael/eht-imaging/releases/tag/v1.4>`_) requires Python 3.11 or 3.12. Simply install pip and run
+The latest release (|stable_release|) requires Python 3.11 or newer. Simply install pip and run
 
 .. code-block:: bash
 
@@ -63,7 +63,7 @@ Incremental updates are developed on the `dev branch <https://github.com/achael/
 
     pip install .
 
-Installing with pip will install the required libraries automatically (`numpy <http://www.numpy.org/>`_, `scipy <http://www.scipy.org/>`_, `matplotlib <http://www.matplotlib.org/>`_, `astropy <http://www.astropy.org/>`_, `finufft <https://github.com/flatironinstitute/finufft>`_, `skyfield <https://rhodesmill.org/skyfield/>`_, `h5py <http://www.h5py.org/>`_, `networkx <https://networkx.github.io/>`_, `requests <http://docs.python-requests.org/en/master/>`_, and `future <http://pypi.python.org/pypi/future>`_).
+Installing with pip will install the required libraries automatically (`numpy <http://www.numpy.org/>`_, `scipy <http://www.scipy.org/>`_, `matplotlib <http://www.matplotlib.org/>`_, `astropy <http://www.astropy.org/>`_, `finufft <https://github.com/flatironinstitute/finufft>`_, `skyfield <https://rhodesmill.org/skyfield/>`_, `h5py <http://www.h5py.org/>`_, `networkx <https://networkx.github.io/>`_, `requests <http://docs.python-requests.org/en/master/>`_, and `packaging <https://packaging.pypa.io/>`_).
 
 
 Optional Dependencies
@@ -72,18 +72,29 @@ Certain functions require packages not in the default install:
 
 - `pandas <http://www.pandas.pydata.org/>`_ for the legacy ``ehtim.statistics.dataframes`` utilities and the flag-file CSV reader / scan-id binning helpers in ``Obsdata``
 - `paramsurvey <https://github.com/wumpus/paramsurvey>`_ for the parameter-survey utilities in ``ehtim.survey``
+- `plotly <https://plotly.com/python/>`_ for the interactive plotting module ``ehtim.plotting.interactive``
 
 Install individually as needed:
 
 .. code-block:: bash
 
-    pip install pandas paramsurvey
+    pip install pandas paramsurvey plotly
+
+JAX and GPU imaging
+-------------------
+The imager can also run on JAX (``use_jax=True``), on CPU or on NVIDIA GPUs. The GPU path pays off
+on large data sets (ALMA-sized, many frequencies); for EHT-sized data the CPU default is as fast.
+
+.. code-block:: bash
+
+    pip install "ehtim[jax]"   # JAX on CPU
+    pip install "ehtim[gpu]"   # JAX with CUDA 12
 
 Documentation and Tutorials
 ---------------------------
 Documentation is  `here <https://achael.github.io/eht-imaging>`_.
 
-A tutorial jupyter notebook for imaging can be found in the repo at `tutorials/ehtim_tutorial.ipynb <https://github.com/achael/eht-imaging/blob/main/tutorials/ehtim_tutorial.ipynb>`__
+Tutorial notebooks are in the `tutorials <https://github.com/achael/eht-imaging/tree/main/tutorials>`__ folder; start with ``ehtim_tutorial1.ipynb``.
 
 `Slides <https://docs.google.com/presentation/d/1A0y9omYI2ueSUa6_t5reylBhw6eiLwjqDzw-HUOk8Ac/edit?usp=sharing>`__ for the included tutorial walk through the basic steps of reconstructing EHT images with the code
 
