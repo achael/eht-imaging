@@ -353,7 +353,7 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
     per step. `maxiter` caps the iteration count just like the same-named scipy
     option, and the tolerances stop it earlier once it has converged. The relative-change
     test must hold for `_FTOL_STEPS` consecutive steps, because L-BFGS often takes very
-    short steps right after a restart.
+    short steps at the start of a run, before it has a curvature estimate.
 
     `aux` carries the sharded data (None on a single device). It has to be a jit
     argument rather than a closure, because closing over sharded arrays makes jax
@@ -367,11 +367,11 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
         Whether `gt` uses a line search, which needs the current value and the loss.
     value_and_grad, loss : callable
         On-device objective. Both take `(x, aux)` when `aux` is given, otherwise `(x)`.
-    x0 : jax array
+    x0 : jax.Array
         Starting point, already placed on the device.
     optdict : dict
         Reads 'maxiter', 'gtol' and 'ftol'.
-    aux : optional
+    aux : pytree or None, optional
         Sharded data, passed to the jitted loop as an argument.
 
     Returns
@@ -398,10 +398,12 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
         else:
             vg, lossfn = value_and_grad, loss
 
+        # Stop condition: keep going until maxiter, gtol or ftol is met
         def cond(carry):
             i, _, _, gnorm, _, _, nsmall = carry
             return (i < maxiter) & (gnorm > gtol) & (nsmall < _FTOL_STEPS)
 
+        # One optax step, plus the gradient norm and value change the stop condition reads
         def body(carry):
             i, x, st, _, prev, _, nsmall = carry
             x, st, val, grad = _optax_step(gt, needs_ls, vg, lossfn, x, st)
@@ -409,12 +411,14 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
             nsmall = jnp.where(rel <= ftol, nsmall + 1, 0)
             return (i + 1, x, st, jnp.linalg.norm(grad), val, rel, nsmall)
 
+        # Main optimizer loop, run on device with jax.lax.while_loop
         init = (0, x_init, gt.init(x_init), jnp.inf, jnp.inf, jnp.inf, 0)
         i, x, _, gnorm_loop, _, dval, nsmall = jax.lax.while_loop(cond, body, init)
         # Re-evaluate at the returned point; the loop's value and gradient predate its last step
         val, grad = vg(x)
         return x, val, i, jnp.linalg.norm(grad), dval, gnorm_loop, nsmall
 
+    # Run the optimizer, then package the result like scipy.optimize.minimize does
     x, val, nit, gnorm, dval, gnorm_loop, nsmall = run(x0, aux)
     val, nit, gnorm, dval, gnorm_loop = float(val), int(nit), float(gnorm), float(dval), float(gnorm_loop)
 
@@ -425,11 +429,11 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
         success, status = False, 2
         message = "ABNORMAL: NON-FINITE OBJECTIVE OR GRADIENT"
     elif gnorm <= gtol or gnorm_loop <= gtol:
-        # The loop checks the gradient before its last step, so accept a stop there too
+        # The loop tests the gradient from before its last step; a pass there also counts
         success, status = True, 0
         message = "CONVERGENCE: GRADIENT NORM <= GTOL"
     elif int(nsmall) >= _FTOL_STEPS:
-        # Kept separate from the gtol branch: a long stall with a large gradient also ends here
+        # The value changed by less than ftol for _FTOL_STEPS steps in a row
         success, status = True, 0
         message = "CONVERGENCE: RELATIVE REDUCTION OF F <= FTOL"
     else:
