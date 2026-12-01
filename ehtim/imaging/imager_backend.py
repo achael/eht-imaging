@@ -304,7 +304,7 @@ class FourierGridParams(NamedTuple):
     fft_gridder_prad: float  # gridding kernel half-support in pixels
     fft_interp_order: int    # interpolation order for grid-sample lookups
     nfft_eps: float          # requested NFFT relative accuracy (finufft eps)
-    nfft_nthreads: int       # threads finufft may use per transform (0 = its own choice)
+    nfft_nthreads: int       # threads finufft may use per transform (0 = chosen from the transform size)
 
 
 class MfConfig(NamedTuple):

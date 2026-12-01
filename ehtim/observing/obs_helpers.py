@@ -26,6 +26,7 @@ except ImportError:
 
 import copy
 import itertools as it
+import os
 import sys
 import warnings
 import zlib
@@ -1476,6 +1477,37 @@ def ftmatrix_centered(im, pdim, xdim, ydim, uvlist, pulse=ehc.PULSE_DEFAULT):
 ##################################################################################################
 # FFT & NFFT helper functions
 ##################################################################################################
+# Each finufft thread should get at least this much work (points plus upsampled grid cells);
+# below that, starting the thread costs more than it saves.
+NFFT_WORK_PER_THREAD = 65536
+
+
+def finufft_nthreads(xdim, ydim, npts):
+    """Return a finufft thread count for a transform of this size.
+
+    Small transforms, such as EHT-sized images, run fastest on one thread. Larger ones get
+    one thread per NFFT_WORK_PER_THREAD of work, up to the number of available cores.
+
+    Parameters
+    ----------
+    xdim, ydim : int
+        Image size in pixels.
+    npts : int
+        Number of nonuniform (u, v) points.
+
+    Returns
+    -------
+    int
+        Number of threads, at least 1.
+    """
+    work = npts + 4 * xdim * ydim     # finufft upsamples each image axis by 2
+    try:
+        ncores = len(os.sched_getaffinity(0))
+    except AttributeError:            # not available on macOS
+        ncores = os.cpu_count() or 1
+    return int(max(1, min(ncores, work // NFFT_WORK_PER_THREAD)))
+
+
 class FINUFFTPlan:
     """Stateful 2D NFFT at fixed nonuniform (u, v) points.
 
@@ -1486,12 +1518,18 @@ class FINUFFTPlan:
     The .f_hat / .f / .trafo() / .adjoint() API surface is preserved for
     backwards compatibility with the old pynfft.NFFT implementation, so
     every existing NFFT consumer in the codebase stays untouched.
+
+    nthreads=0 picks the thread count from the transform size (see finufft_nthreads);
+    any other value is passed to finufft as given.
     """
 
     def __init__(self, xdim, ydim, uv_finufft, eps=ehc.NFFT_EPS_DEFAULT,
                  nthreads=ehc.NFFT_NTHREADS_DEFAULT):
         x = np.ascontiguousarray(uv_finufft[:, 0])
         y = np.ascontiguousarray(uv_finufft[:, 1])
+        if nthreads == 0:
+            nthreads = finufft_nthreads(xdim, ydim, len(x))
+        self.nthreads = nthreads
         self._fwd = finufft.Plan(2, (xdim, ydim), n_trans=1, eps=eps,
                                  isign=-1, dtype='complex128', nthreads=nthreads)
         self._fwd.setpts(x, y)
@@ -1515,8 +1553,8 @@ class NFFTInfo:
 
     eps is the requested relative accuracy of the NFFT.
 
-    nthreads is the thread count finufft may use per transform, 0 meaning
-    finufft's own choice. Prefer it to OMP_NUM_THREADS, which OpenBLAS shares.
+    nthreads is the thread count finufft may use per transform, 0 meaning one
+    chosen from the transform size. Prefer it to OMP_NUM_THREADS, which OpenBLAS shares.
 
     npad and p_rad are accepted for backwards compatibility with the
     old pynfft.NFFT implementation but are unused under finufft, which

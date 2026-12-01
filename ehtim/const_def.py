@@ -95,9 +95,9 @@ FFT_PAD_DEFAULT = 2
 FFT_INTERP_DEFAULT = 3
 NFFT_EPS_DEFAULT = 1e-6
 
-# Threads finufft may use per transform. 0 lets finufft pick, which is what the
-# unthreaded pynfft implementation never did and is usually right. Set this
-# rather than OMP_NUM_THREADS, which OpenBLAS shares.
+# Threads finufft may use per transform. 0 picks a count from the transform size: one
+# thread for small transforms like EHT images, more for large ones. Set this rather
+# than OMP_NUM_THREADS, which OpenBLAS shares.
 NFFT_NTHREADS_DEFAULT = 0
 
 # Warn when one direct data term holds more than this many GB of dense operators.

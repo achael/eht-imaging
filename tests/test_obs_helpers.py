@@ -252,9 +252,31 @@ def test_nfft_eps_default_is_1e_6():
     assert ehc.NFFT_EPS_DEFAULT == 1e-6
 
 
-def test_nfft_nthreads_default_lets_finufft_choose():
-    """0 means finufft picks its own thread count."""
+def test_nfft_nthreads_default_is_auto():
+    """0 means the thread count is chosen from the transform size."""
     assert ehc.NFFT_NTHREADS_DEFAULT == 0
+
+
+def test_finufft_nthreads_uses_one_thread_for_eht_sized_transforms():
+    # A 64x64 image with a few thousand points is faster on one thread
+    assert obsh.finufft_nthreads(64, 64, 6453) == 1
+
+
+def test_finufft_nthreads_grows_with_size_up_to_the_core_count(monkeypatch):
+    monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    assert obsh.finufft_nthreads(64, 64, 200_000) == 3            # 216k of work: 3 threads
+    assert obsh.finufft_nthreads(256, 256, 1000) == 4            # the grid alone is 262k cells
+    assert obsh.finufft_nthreads(512, 512, 10_000_000) == 16     # capped at the cores we have
+
+
+def test_plan_picks_threads_from_size_when_nthreads_is_zero():
+    plan = obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=0)
+    assert plan.nthreads == 1
+
+
+def test_plan_keeps_an_explicit_thread_count():
+    plan = obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=3)
+    assert plan.nthreads == 3
 
 
 def test_nthreads_is_a_recognized_finufft_option(recwarn):
