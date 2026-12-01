@@ -192,6 +192,42 @@ def gauss_prior(gauss_im):
 
 
 @pytest.fixture(scope="session")
+def recovery_floors():
+    """Return nxcorr floors for the recovery tests, which start from a flat image.
+
+    At maxit=100 L-BFGS reaches about 0.88 and adam about 0.53, so adam gets a lower floor.
+    `no_op_ceiling` is the most the starting image may score against the truth.
+    """
+    from types import SimpleNamespace
+    return SimpleNamespace(floor=0.80, first_order=0.45, no_op_ceiling=0.30)
+
+
+@pytest.fixture(scope="session")
+def flat_prior(gauss_im):
+    """Return a flat image with the same total flux as the test source.
+
+    Needs a `vis` term to fix the absolute phase; use `wide_prior` for closure-only data.
+    """
+    import numpy as np
+
+    im = gauss_im.copy()
+    im.imvec = np.full(gauss_im.imvec.size, gauss_im.total_flux() / gauss_im.imvec.size)
+    return im
+
+
+@pytest.fixture(scope="session")
+def wide_prior(gauss_im):
+    """Return a 100 uas Gaussian start for closure-only recovery tests.
+
+    It is centered on the source but twice as wide: close enough for closure data to converge,
+    but already correlated with the source, so compare results against the start.
+    """
+    im = gauss_im.copy()
+    im.imvec = 0.0 * im.imvec
+    return im.add_gauss(gauss_im.total_flux(), (100 * eh.RADPERUAS, 100 * eh.RADPERUAS, 0, 0, 0))
+
+
+@pytest.fixture(scope="session")
 def make_rect_image():
     """Factory fixture: construct a Gaussian image with arbitrary (xdim, ydim)."""
     import numpy as np
