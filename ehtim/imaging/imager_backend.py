@@ -72,34 +72,25 @@ SIGMAPOL_INIT = 1.e-2  # perturbation scale
 # no effect because these calls leave clipfloor at 0
 EMBED_RANDOMFLOOR = True
 
-# `logamp` aliases `amp` (same data product). Pol dtypes have no `fast`.
+# `logamp` aliases `amp` (same data product).
 _CHISQDATA_DISPATCH = {
     'vis':          {'direct': imutils.chisqdata_vis,
-                     'fast':   imutils.chisqdata_vis_fft,
                      'nfft':   imutils.chisqdata_vis_nfft},
     'amp':          {'direct': imutils.chisqdata_amp,
-                     'fast':   imutils.chisqdata_amp_fft,
                      'nfft':   imutils.chisqdata_amp_nfft},
     'logamp':       {'direct': imutils.chisqdata_amp,
-                     'fast':   imutils.chisqdata_amp_fft,
                      'nfft':   imutils.chisqdata_amp_nfft},
     'bs':           {'direct': imutils.chisqdata_bs,
-                     'fast':   imutils.chisqdata_bs_fft,
                      'nfft':   imutils.chisqdata_bs_nfft},
     'cphase':       {'direct': imutils.chisqdata_cphase,
-                     'fast':   imutils.chisqdata_cphase_fft,
                      'nfft':   imutils.chisqdata_cphase_nfft},
     'cphase_diag':  {'direct': imutils.chisqdata_cphase_diag,
-                     'fast':   imutils.chisqdata_cphase_diag_fft,
                      'nfft':   imutils.chisqdata_cphase_diag_nfft},
     'camp':         {'direct': imutils.chisqdata_camp,
-                     'fast':   imutils.chisqdata_camp_fft,
                      'nfft':   imutils.chisqdata_camp_nfft},
     'logcamp':      {'direct': imutils.chisqdata_logcamp,
-                     'fast':   imutils.chisqdata_logcamp_fft,
                      'nfft':   imutils.chisqdata_logcamp_nfft},
     'logcamp_diag': {'direct': imutils.chisqdata_logcamp_diag,
-                     'fast':   imutils.chisqdata_logcamp_diag_fft,
                      'nfft':   imutils.chisqdata_logcamp_diag_nfft},
     'pvis':         {'direct': polutils.chisqdata_pvis,
                      'nfft':   polutils.chisqdata_pvis_nfft},
@@ -109,47 +100,34 @@ _CHISQDATA_DISPATCH = {
                      'nfft':   polutils.chisqdata_vvis_nfft},
 }
 
-# _diag leaves index the gridded image directly per-baseline; their `fast`
-# variants take imvec rather than the pre-FFT'd vis_arr.
-_DIAG_DTYPES = frozenset({'cphase_diag', 'logcamp_diag'})
-
-# Pol dtypes have no `fast`; entries are (chisq_fn, chisqgrad_fn).
+# Entries are (chisq_fn, chisqgrad_fn).
 _CHISQ_DISPATCH = {
     'vis':          {'is_pol': False,
                      'direct': (imutils.chisq_vis,          imutils.chisqgrad_vis),
-                     'fast':   (imutils.chisq_vis_fft,      imutils.chisqgrad_vis_fft),
                      'nfft':   (imutils.chisq_vis_nfft,     imutils.chisqgrad_vis_nfft)},
     'amp':          {'is_pol': False,
                      'direct': (imutils.chisq_amp,          imutils.chisqgrad_amp),
-                     'fast':   (imutils.chisq_amp_fft,      imutils.chisqgrad_amp_fft),
                      'nfft':   (imutils.chisq_amp_nfft,     imutils.chisqgrad_amp_nfft)},
     'logamp':       {'is_pol': False,
                      'direct': (imutils.chisq_logamp,       imutils.chisqgrad_logamp),
-                     'fast':   (imutils.chisq_logamp_fft,   imutils.chisqgrad_logamp_fft),
                      'nfft':   (imutils.chisq_logamp_nfft,  imutils.chisqgrad_logamp_nfft)},
     'bs':           {'is_pol': False,
                      'direct': (imutils.chisq_bs,           imutils.chisqgrad_bs),
-                     'fast':   (imutils.chisq_bs_fft,       imutils.chisqgrad_bs_fft),
                      'nfft':   (imutils.chisq_bs_nfft,      imutils.chisqgrad_bs_nfft)},
     'cphase':       {'is_pol': False,
                      'direct': (imutils.chisq_cphase,       imutils.chisqgrad_cphase),
-                     'fast':   (imutils.chisq_cphase_fft,   imutils.chisqgrad_cphase_fft),
                      'nfft':   (imutils.chisq_cphase_nfft,  imutils.chisqgrad_cphase_nfft)},
     'cphase_diag':  {'is_pol': False,
                      'direct': (imutils.chisq_cphase_diag,      imutils.chisqgrad_cphase_diag),
-                     'fast':   (imutils.chisq_cphase_diag_fft,  imutils.chisqgrad_cphase_diag_fft),
                      'nfft':   (imutils.chisq_cphase_diag_nfft, imutils.chisqgrad_cphase_diag_nfft)},
     'camp':         {'is_pol': False,
                      'direct': (imutils.chisq_camp,         imutils.chisqgrad_camp),
-                     'fast':   (imutils.chisq_camp_fft,     imutils.chisqgrad_camp_fft),
                      'nfft':   (imutils.chisq_camp_nfft,    imutils.chisqgrad_camp_nfft)},
     'logcamp':      {'is_pol': False,
                      'direct': (imutils.chisq_logcamp,      imutils.chisqgrad_logcamp),
-                     'fast':   (imutils.chisq_logcamp_fft,  imutils.chisqgrad_logcamp_fft),
                      'nfft':   (imutils.chisq_logcamp_nfft, imutils.chisqgrad_logcamp_nfft)},
     'logcamp_diag': {'is_pol': False,
                      'direct': (imutils.chisq_logcamp_diag,      imutils.chisqgrad_logcamp_diag),
-                     'fast':   (imutils.chisq_logcamp_diag_fft,  imutils.chisqgrad_logcamp_diag_fft),
                      'nfft':   (imutils.chisq_logcamp_diag_nfft, imutils.chisqgrad_logcamp_diag_nfft)},
     'pvis':         {'is_pol': True,
                      'direct': (polutils.chisq_p,           polutils.chisqgrad_p),
@@ -1176,9 +1154,6 @@ def compute_chisq_term(imcur, dtype, A, data, sigma, ttype='direct', mask=None):
         else:
             imvec = imutils.embed(imvec, mask, randomfloor=EMBED_RANDOMFLOOR)
 
-    if ttype == 'fast' and dtype not in _DIAG_DTYPES:
-        imvec = obsh.fft_imvec(imvec, A[0])
-
     return chisq_fn(imvec, A, data, sigma)
 
 
@@ -1204,9 +1179,6 @@ def compute_chisqgrad_term(imcur, dtype, A, data, sigma, ttype='direct',
             imvec = imutils.embed_imarr(imvec, mask, randomfloor=EMBED_RANDOMFLOOR)
         else:
             imvec = imutils.embed(imvec, mask, randomfloor=EMBED_RANDOMFLOOR)
-
-    if ttype == 'fast' and dtype not in _DIAG_DTYPES:
-        imvec = obsh.fft_imvec(imvec, A[0])
 
     if is_pol:
         if pol_solve is None:
