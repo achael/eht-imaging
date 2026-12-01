@@ -462,7 +462,8 @@ class Imager:
                    optimizer(value_and_grad, x0, maxiter=, tol=, callback=) and must
                    return a scipy OptimizeResult-like object with .x and .fun
                shard (bool): split the data term across several GPUs. Requires an optax
-                   optimizer; see ehtim.imaging.sharding for what each axis supports
+                   optimizer; 'optax-lbfgs-bt' is recommended. See ehtim.imaging.sharding
+                   for what each axis supports
                mesh: jax device mesh for shard=True; None builds one over all local GPUs
                shard_axis (str): 'baseline' (default, split visibilities) or 'frequency'
                    (split channels; multifrequency vis/amp terms only)
