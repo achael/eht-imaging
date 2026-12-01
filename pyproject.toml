@@ -36,7 +36,7 @@ dependencies = [
     "skyfield",
     "h5py>=3.0",
     "requests",
-    "future",
+    "packaging",
     "networkx>=3.0",
 ]
 
