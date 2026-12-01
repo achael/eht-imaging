@@ -76,10 +76,11 @@ def test_fill_nan_sigmas_order_dependent():
 # The default averages all channels/IFs into one Obsdata; setting either flag
 # False keeps that axis resolved and returns a list of Obsdata. Real multi-channel
 # data here is synthetic -- a saved single-channel obs with its FREQ axis tiled --
-# so these run in CI; two guarded tests use the real HL Tau files when present.
+# so these run in CI; two guarded tests use the real HL Tau files when
+# EHTIM_HLTAU_DIR points at a folder holding them.
 # ---------------------------------------------------------------------------
 
-_HLTAU = "/scratch/year/rdahale/jax-ehtim/benchmarks/hltau_example"
+_HLTAU = os.environ.get("EHTIM_HLTAU_DIR", "")
 _HLTAU_SINGLE = os.path.join(_HLTAU, "hltau_mf_223.8.uvfits")
 _HLTAU_LINEAR = os.path.join(_HLTAU, "ALMA_data/Band7/HLTau_Band7_spw02_polswap.uvfits")
 
@@ -246,7 +247,7 @@ def test_load_uvfits_trial_speedups_kwarg_removed(single_uvfits):
         eh.obsdata.load_uvfits(single_uvfits, trial_speedups=True)
 
 
-@pytest.mark.skipif(not os.path.exists(_HLTAU_SINGLE), reason="HL Tau data not present")
+@pytest.mark.skipif(not _HLTAU or not os.path.exists(_HLTAU_SINGLE), reason="HL Tau data not present")
 def test_load_uvfits_real_hltau_single_channel():
     """On a real single-channel HL Tau file the resolved load matches the averaged load."""
     ref = eh.obsdata.load_uvfits(_HLTAU_SINGLE, polrep="circ")
@@ -256,7 +257,7 @@ def test_load_uvfits_real_hltau_single_channel():
     np.testing.assert_allclose(a["rrvis"], b["rrvis"], rtol=1e-5, atol=1e-6, equal_nan=True)
 
 
-@pytest.mark.skipif(not os.path.exists(_HLTAU_LINEAR), reason="HL Tau linear data not present")
+@pytest.mark.skipif(not _HLTAU or not os.path.exists(_HLTAU_LINEAR), reason="HL Tau linear data not present")
 def test_load_uvfits_real_linear_feed_raises():
     """The real linear-feed ALMA file raises (confirms the feed guard on genuine data)."""
     with pytest.raises(NotImplementedError):
