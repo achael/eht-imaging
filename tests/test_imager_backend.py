@@ -3226,6 +3226,68 @@ class TestPolChisqdataKwargs:
         assert len(out) == 3
 
 
+class TestPolChisqdataNaNRows:
+    """Pol data terms drop rows with missing data, like the Stokes I terms do.
+
+    Real data can lack cross-hand correlations on some rows (the CASA set of the
+    2017 M87 polarized release has NaN RL/LR on about a fifth of them).
+    """
+
+    N_CROSS = 10  # rows with NaN RL/LR: pvis and m go missing
+    N_PAR = 5     # further rows with NaN RR: vvis and m go missing
+
+    @pytest.fixture(scope="class")
+    def obs_missing(self, obs_pol_direct):
+        obs = obs_pol_direct.switch_polrep("circ")
+        data = obs.data.copy()
+        data["rlvis"][:self.N_CROSS] = np.nan
+        data["lrvis"][:self.N_CROSS] = np.nan
+        data["rrvis"][self.N_CROSS:self.N_CROSS + self.N_PAR] = np.nan
+        obs.data = data
+        return obs
+
+    # pvis and m are unpacked with conj=True, which lists each row twice
+    @pytest.mark.parametrize("dtype, ndrop, conj", [
+        ("pvis", N_CROSS, True), ("m", N_CROSS + N_PAR, True), ("vvis", N_PAR, False),
+    ])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_drops_missing_rows(self, obs_missing, gauss_im_pol, dtype, ndrop, conj, ttype):
+        import ehtim.imaging.pol_imager_utils as pu
+        if ttype == "direct":
+            mask = np.ones(gauss_im_pol.imvec.size, dtype=bool)
+            call = lambda: getattr(pu, f"chisqdata_{dtype}")(obs_missing, gauss_im_pol, mask)
+        else:
+            call = lambda: getattr(pu, f"chisqdata_{dtype}_nfft")(obs_missing, gauss_im_pol)
+        nrows = len(obs_missing.data) * (2 if conj else 1)
+        ndrop = ndrop * (2 if conj else 1)
+        with pytest.warns(ehw.PolDataNaNWarning, match=f"dropped {ndrop} of {nrows} rows"):
+            data, sigma, A = call()
+        assert len(data) == len(sigma) == nrows - ndrop
+        assert np.all(np.isfinite(data)) and np.all(np.isfinite(sigma))
+        nuv = A.shape[0] if ttype == "direct" else len(A[0].uv)
+        assert nuv == len(data)
+
+    def test_clean_data_unchanged_and_silent(self, obs_pol_direct, gauss_im_pol):
+        from ehtim.imaging.pol_imager_utils import chisqdata_pvis
+        mask = np.ones(gauss_im_pol.imvec.size, dtype=bool)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ehw.PolDataNaNWarning)
+            data, sigma, A = chisqdata_pvis(obs_pol_direct, gauss_im_pol, mask)
+        np.testing.assert_array_equal(data, obs_pol_direct.unpack(["pvis"], conj=True)["pvis"])
+
+    def test_pol_imaging_with_missing_cross_hands_is_finite(self, obs_missing, gauss_im_pol):
+        with pytest.warns(ehw.PolDataNaNWarning):
+            imgr = eh.imager.Imager(
+                obs_missing, gauss_im_pol, prior_im=gauss_im_pol,
+                flux=gauss_im_pol.total_flux(),
+                data_term={"pvis": 1}, reg_term={"hw": 1},
+                ttype="direct", pol="P", maxit=5,
+            )
+            out = imgr.make_image_P(show_updates=False)
+        assert np.all(np.isfinite(out.qvec)) and np.all(np.isfinite(out.uvec))
+        assert np.isfinite(imgr.out_last().total_flux())
+
+
 class TestComputeChisqdataTerm:
     """Bit-identical parity tests for compute_chisqdata_term vs legacy dispatchers.
 
