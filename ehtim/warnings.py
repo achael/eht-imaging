@@ -56,3 +56,12 @@ class MixedPolUnpackNaNWarning(UserWarning):
     The warning reports, per field, how many rows were NaN-filled. It is
     deliberately verbose; suppress with the standard machinery if needed.
     """
+
+
+class PolDataNaNWarning(UserWarning):
+    """Emitted when a polarimetric data term drops rows whose data or sigma is
+    not finite, for example rows with missing cross-hand correlations.
+
+    The Stokes I terms already skip such rows; this makes the polarimetric
+    terms do the same and says how many rows were dropped.
+    """

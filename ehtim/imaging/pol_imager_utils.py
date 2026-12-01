@@ -16,6 +16,8 @@
 #    You should have received a copy of the GNU General Public License
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import warnings
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -28,6 +30,7 @@ except ImportError:
     NFFT = None
     _HAS_NFFT = False
 
+import ehtim.warnings as ehw
 from ehtim.const_def import (
     FFT_PAD_DEFAULT,
     GRIDDER_P_RAD_DEFAULT,
@@ -1338,6 +1341,15 @@ def reggrad_vtv2(imarr, mask, **kwargs):
 ##################################################################################################
 # Chi^2 Data functions
 ##################################################################################################
+def _finite_rows(data_arr, dfield, sfield):
+    """Drop rows whose data or sigma is not finite, with a warning saying how many."""
+    keep = np.isfinite(data_arr[dfield]) & np.isfinite(data_arr[sfield])
+    ndrop = len(keep) - np.count_nonzero(keep)
+    if ndrop:
+        warnings.warn(f"{dfield}: dropped {ndrop} of {len(keep)} rows with missing data or sigma",
+                      ehw.PolDataNaNWarning, stacklevel=3)
+    return data_arr[keep]
+
 def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
     """Return the visibilities, sigmas, and fourier matrix for an observation, prior, mask.
 
@@ -1346,6 +1358,7 @@ def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
     """
 
     data_arr = Obsdata.unpack(['u','v','pvis','psigma'], conj=True)
+    data_arr = _finite_rows(data_arr, 'pvis', 'psigma')
     uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
     vis = data_arr['pvis']
     sigma = data_arr['psigma']
@@ -1364,6 +1377,7 @@ def chisqdata_pvis_nfft(Obsdata, Prior, **kwargs):
 
     # unpack data
     data_arr = Obsdata.unpack(['u','v','pvis','psigma'], conj=True)
+    data_arr = _finite_rows(data_arr, 'pvis', 'psigma')
     uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
     vis = data_arr['pvis']
     sigma = data_arr['psigma']
@@ -1385,6 +1399,7 @@ def chisqdata_m(Obsdata, Prior, mask, **kwargs):
     """
 
     mdata = Obsdata.unpack(['u','v','m','msigma'], conj=True)
+    mdata = _finite_rows(mdata, 'm', 'msigma')
     uv = np.hstack((mdata['u'].reshape(-1,1), mdata['v'].reshape(-1,1)))
     m = mdata['m']
     sigmam = mdata['msigma']
@@ -1403,6 +1418,7 @@ def chisqdata_m_nfft(Obsdata, Prior, **kwargs):
 
     # unpack data
     mdata = Obsdata.unpack(['u','v','m','msigma'], conj=True)
+    mdata = _finite_rows(mdata, 'm', 'msigma')
     uv = np.hstack((mdata['u'].reshape(-1,1), mdata['v'].reshape(-1,1)))
     m = mdata['m']
     sigmam = mdata['msigma']
@@ -1424,6 +1440,7 @@ def chisqdata_vvis(Obsdata, Prior, mask, **kwargs):
     """
 
     data_arr = Obsdata.unpack(['u','v','vvis','vsigma'], conj=False)
+    data_arr = _finite_rows(data_arr, 'vvis', 'vsigma')
     uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
     vis = data_arr['vvis']
     sigma = data_arr['vsigma']
@@ -1442,6 +1459,7 @@ def chisqdata_vvis_nfft(Obsdata, Prior, **kwargs):
 
     # unpack data
     data_arr = Obsdata.unpack(['u','v','vvis','vsigma'], conj=False)
+    data_arr = _finite_rows(data_arr, 'vvis', 'vsigma')
     uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
     vis = data_arr['vvis']
     sigma = data_arr['vsigma']
