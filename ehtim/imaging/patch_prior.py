@@ -51,8 +51,8 @@ def patchPrior(im, beta, patchPriorFile=NATURAL_PRIOR_FILE, patchSize=8 ):
 def cleanImage(img, beta, nmodels, covs, mixweights, means, patchSize=8):
 
     # pad images with 0's
-    validRegion = np.lib.pad( np.ones(img.shape), (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
-    cleanIPad = np.lib.pad( img , (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
+    validRegion = np.pad( np.ones(img.shape), (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
+    cleanIPad = np.pad( img , (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
 
     # adjust the dynamic range of image to be in the range 0 to 1
     minCleanI = min( np.reshape(cleanIPad, (-1)) )
