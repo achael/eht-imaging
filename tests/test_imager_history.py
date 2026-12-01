@@ -414,6 +414,8 @@ def _staleness_imager(**kwargs):
 
 
 def _n_amp(imgr):
+    # Same order as make_image
+    imgr.check_params()
     imgr.init_imager()
     return int(np.asarray(imgr._data_tuples["amp"][0]).size)
 
@@ -494,6 +496,24 @@ class TestSettingsAppliedAfterConstruction:
         imgr._nfft_eps = imgr._nfft_eps / 10
         imgr.check_params()
         assert imgr._change_imgr_params
+
+    @pytest.mark.parametrize("edit,kwargs", [
+        (lambda g: g.dat_term_next.__setitem__("cphase", 1),
+         {"data_term": {"amp": 1, "cphase": 1}}),
+        (lambda g: g.dat_term_next.__setitem__("amp", 5), {"data_term": {"amp": 5}}),
+        (lambda g: g.reg_term_next.__setitem__("tv", 1), {"reg_term": {"simple": 1, "tv": 1}}),
+        (lambda g: g.reg_term_next.__setitem__("simple", 5), {"reg_term": {"simple": 5}}),
+    ], ids=["add-data-term", "data-term-weight", "add-regularizer", "regularizer-weight"])
+    def test_term_edits_before_the_first_run_match_a_fresh_imager(self, edit, kwargs):
+        # Edit the term dicts in place after construction, then set up as make_image does
+        imgr = _staleness_imager()
+        edit(imgr)
+        imgr.check_params()
+        imgr.init_imager()
+        fresh = _staleness_imager(**kwargs)
+        assert set(imgr._data_tuples) == set(fresh._data_tuples)
+        assert imgr.objfunc(imgr._init_vec) == pytest.approx(
+            fresh.objfunc(fresh._init_vec), rel=1e-12)
 
 
 class TestNothingIsRecomputedWithoutCause:

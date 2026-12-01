@@ -645,9 +645,10 @@ class Imager:
             self.freq_list,
         )
 
-        # Rebuild if a setting that feeds the data products changed, including before the first
-        # run. The checks below also report what changed since the last run.
-        self._mark_stale_if_settings_changed()
+        # Rebuild if anything that feeds the data products changed since they were built,
+        # including edits before the first run and in-place edits
+        if self._data_signature() != self._data_sig_at_build:
+            self._change_imgr_params = True
 
         if self.nruns == 0:
             return
@@ -771,8 +772,6 @@ class Imager:
                 "len(_logfreqratio_list) must all match."
             )
 
-        self._mark_stale_if_settings_changed()
-
         if self._change_imgr_params:
             msg = ("Initializing imager data products . . ."
                    if self.nruns == 0
@@ -856,17 +855,17 @@ class Imager:
         )
 
     def _data_signature(self):
-        """Return a snapshot of the settings that feed the data products.
+        """Return a snapshot of everything the data products are built from.
 
-        Mutable settings are copied, so an in-place edit shows up as a change.
+        These are the inputs to compute_data_tuples. Regularizers and data-term weights are
+        left out because every run reads them fresh. Mutable settings are copied, so an
+        in-place edit shows up as a change.
 
         Returns
         -------
         tuple
             Snapshot that can be compared with ``==``.
         """
-        # Convert transforms (an ndarray) to a tuple so the config compares with ==
-        config = self._config._replace(transforms=tuple(self._config.transforms))
         weighting = self._data_weighting_params()
         # snrcut and systematic_noise may be dicts, so copy them
         weighting = weighting._replace(
@@ -883,18 +882,9 @@ class Imager:
         obs_key = tuple((id(obs), zlib.crc32(np.ascontiguousarray(obs.data).view(np.uint8)))
                         for obs in self.obslist_next)
         return (obs_key, prior_key, tuple(self.freq_list),
-                self.reffreq, config, self.clipfloor_next,
+                self.reffreq, self._config.pol, self._config.ttype, self.clipfloor_next,
                 tuple(sorted(self.dat_term_next.keys())), weighting,
                 self._fft_params())
-
-    def _mark_stale_if_settings_changed(self):
-        """Flag the data products for rebuild if a setting that feeds them has changed.
-
-        Called from both `check_params` and `init_imager`.
-        """
-        if (getattr(self, "_data_sig_at_build", None) is None
-                or self._data_signature() != self._data_sig_at_build):
-            self._change_imgr_params = True
 
     def _fft_params(self):
         """Bundle Fourier-grid params into a FourierGridParams NamedTuple for the backend."""
