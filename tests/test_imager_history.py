@@ -56,7 +56,7 @@ class TestImagerRunStateDataclass:
             "out", "obslist", "init", "prior", "reg_term", "dat_term",
             "maxit", "stop", "pol", "flux", "pflux", "vflux", "clipfloor",
             "snrcut", "debias", "systematic_noise", "systematic_cphase_noise",
-            "transform", "weighting", "maxset", "cp_uv_min",
+            "transform", "ttype", "fourier_grid", "weighting", "maxset", "cp_uv_min",
             "reffreq", "mf", "mf_order", "mf_order_pol", "mf_rm", "mf_cm",
         }
         assert fields == expected
@@ -146,6 +146,12 @@ class TestBeforeAnyRun:
 
     def test_transform_last_no_runs(self, imager, capsys):
         self._check_prints_no_runs_and_returns_none(Imager.transform_last, imager, capsys)
+
+    def test_ttype_last_no_runs(self, imager, capsys):
+        self._check_prints_no_runs_and_returns_none(Imager.ttype_last, imager, capsys)
+
+    def test_fourier_grid_last_no_runs(self, imager, capsys):
+        self._check_prints_no_runs_and_returns_none(Imager.fourier_grid_last, imager, capsys)
 
     def test_mf_last_no_runs(self, imager, capsys):
         self._check_prints_no_runs_and_returns_none(Imager.mf_last, imager, capsys)
@@ -462,40 +468,50 @@ class TestSettingsAppliedAfterConstruction:
         # Both edits change the sigmas: snrcut drops points, systematic noise inflates them
         assert float(np.asarray(imgr._data_tuples["amp"][1]).sum()) != before
 
-    @pytest.mark.parametrize("attr,value", [
-        ("clipfloor_next", 0.02),
-        ("maxset_next", True),
-        ("weighting_next", "uniform"),
-        ("systematic_noise_next", 0.05),
+    @pytest.mark.parametrize("attr,value,message", [
+        ("clipfloor_next", 0.02, "changed clipfloor!"),
+        ("maxset_next", True, "changed closure maximal set!"),
+        ("weighting_next", "uniform", "changed data weighting!"),
+        ("systematic_noise_next", 0.05, "changed systematic noise!"),
     ])
-    def test_settings_that_feed_the_data_tuples_are_noticed(self, attr, value):
+    def test_settings_that_feed_the_data_tuples_are_noticed(self, capsys, attr, value,
+                                                             message):
         imgr = _staleness_imager()
         imgr.make_image(show_updates=False)
+        capsys.readouterr()
         setattr(imgr, attr, value)
         imgr.check_params()
         assert imgr._change_imgr_params, f"{attr} left the data products stale"
+        assert message in capsys.readouterr().out
 
-    def test_an_observation_edited_in_place_is_noticed(self):
+    def test_an_observation_edited_in_place_is_noticed(self, capsys):
+        # The history can't see this edit, so the general message reports it
         imgr = _staleness_imager()
         imgr.make_image(show_updates=False)
+        capsys.readouterr()
         imgr.obslist_next[0].data["sigma"] *= 2
         imgr.check_params()
         assert imgr._change_imgr_params
+        assert "changed imager settings or data since the last run!" in capsys.readouterr().out
 
-    def test_a_transform_change_is_noticed(self):
+    def test_a_fourier_transform_type_change_is_noticed(self, capsys):
         # ttype selects the Fourier operator, so changing it needs a rebuild
         imgr = _staleness_imager()
         imgr.make_image(show_updates=False)
+        capsys.readouterr()
         imgr._config = imgr._config._replace(ttype="nfft")
         imgr.check_params()
         assert imgr._change_imgr_params
+        assert "changed Fourier transform type!" in capsys.readouterr().out
 
-    def test_a_fourier_grid_change_is_noticed(self):
+    def test_a_fourier_grid_change_is_noticed(self, capsys):
         imgr = _staleness_imager(ttype="nfft")
         imgr.make_image(show_updates=False)
+        capsys.readouterr()
         imgr._nfft_eps = imgr._nfft_eps / 10
         imgr.check_params()
         assert imgr._change_imgr_params
+        assert "changed Fourier grid settings!" in capsys.readouterr().out
 
     @pytest.mark.parametrize("edit,kwargs", [
         (lambda g: g.dat_term_next.__setitem__("cphase", 1),

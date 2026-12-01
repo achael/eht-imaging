@@ -107,6 +107,8 @@ class ImagerRunState:
     systematic_noise: float
     systematic_cphase_noise: float
     transform: Any
+    ttype: str
+    fourier_grid: Any
     weighting: str
     maxset: bool
     cp_uv_min: Any
@@ -387,6 +389,14 @@ class Imager:
         """Return last image transform used."""
         return self._last('transform')
 
+    def ttype_last(self):
+        """Return last Fourier transform type used."""
+        return self._last('ttype')
+
+    def fourier_grid_last(self):
+        """Return last Fourier grid settings used."""
+        return self._last('fourier_grid')
+
     def converge(self, niter, blur_frac, pol, grads=True, **kwargs):
 
         blur = blur_frac * self.obs_next.res()
@@ -647,7 +657,8 @@ class Imager:
 
         # Rebuild if anything that feeds the data products changed since they were built,
         # including edits before the first run and in-place edits
-        if self._data_signature() != self._data_sig_at_build:
+        data_changed = self._data_signature() != self._data_sig_at_build
+        if data_changed:
             self._change_imgr_params = True
 
         if self.nruns == 0:
@@ -655,6 +666,16 @@ class Imager:
 
         if self._config.pol != self.pol_last():
             print("changed polarization!")
+            self._change_imgr_params = True
+            return
+
+        if self._config.ttype != self.ttype_last():
+            print("changed Fourier transform type!")
+            self._change_imgr_params = True
+            return
+
+        if self._fft_params() != self.fourier_grid_last():
+            print("changed Fourier grid settings!")
             self._change_imgr_params = True
             return
 
@@ -692,6 +713,11 @@ class Imager:
             self._change_imgr_params = True
             return
 
+        if self.clipfloor_next != self.clipfloor_last():
+            print("changed clipfloor!")
+            self._change_imgr_params = True
+            return
+
         if self.debias_next != self.debias_last():
             print("changed debiasing!")
             self._change_imgr_params = True
@@ -712,8 +738,12 @@ class Imager:
             print("changed systematic cphase noise!")
             self._change_imgr_params = True
             return
+        if self.maxset_next != self.maxset_last():
+            print("changed closure maximal set!")
+            self._change_imgr_params = True
+            return
         if self.cp_uv_min != self.cp_uv_min_last():
-            print("changed cphase maximal/minimal set!")
+            print("changed cphase minimum uv distance!")
             self._change_imgr_params = True
             return
         if self.reffreq != self.reffreq_last():
@@ -740,6 +770,10 @@ class Imager:
             print("changed pol. cm imaging order!")
             self._change_imgr_params = True
             return
+
+        # Catch changes the history above doesn't track, such as an in-place edit to obs.data
+        if data_changed:
+            print("changed imager settings or data since the last run!")
 
         return
 
@@ -1116,6 +1150,8 @@ class Imager:
                               else self.systematic_noise_next),
             systematic_cphase_noise=self.systematic_cphase_noise_next,
             transform=self._config.transforms,
+            ttype=self._config.ttype,
+            fourier_grid=self._fft_params(),
             weighting=self.weighting_next,
             maxset=self.maxset_next,
             cp_uv_min=self.cp_uv_min,
