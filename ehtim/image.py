@@ -167,9 +167,6 @@ class Image:
         self.source = str(source)
         self.mjd = int(mjd)
 
-        # Cached FFT of the image
-        self.cached_fft = {}
-
         if time > 24:
             self.mjd += int((time - time % 24) / 24)
             self.time = float(time % 24)
@@ -2613,7 +2610,7 @@ class Image:
 
     def sample_uv(self, uv, polrep_obs='stokes',
                   sgrscat=False,  ttype='nfft',
-                  cache=False, fft_pad_factor=2,
+                  fft_pad_factor=2,
                   zero_empty_pol=True, verbose=True):
         """Sample the image on the selected uv points without creating an Obsdata object.
 
@@ -2623,7 +2620,6 @@ class Image:
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
 
                ttype (str):  "fast" or "nfft" or "direct"
-               cache (bool): Use cached fft for 'fast' mode -- deprecated, use nfft instead!
                fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
                zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                       Otherwise return None
@@ -2637,12 +2633,12 @@ class Image:
             raise Exception("polrep_obs must be either 'stokes' or 'circ'")
 
         data = simobs.sample_vis(self, uv, polrep_obs=polrep_obs, sgrscat=sgrscat,
-                                 ttype=ttype, cache=cache, fft_pad_factor=fft_pad_factor,
+                                 ttype=ttype, fft_pad_factor=fft_pad_factor,
                                  zero_empty_pol=zero_empty_pol, verbose=verbose)
         return data
 
     def observe_same_nonoise(self, obs, sgrscat=False, ttype="nfft",
-                             cache=False, fft_pad_factor=2,
+                             fft_pad_factor=2,
                              zero_empty_pol=True, verbose=True):
         """Observe the image on the same baselines as an existing observation  without noise.
 
@@ -2650,7 +2646,6 @@ class Image:
                obs (Obsdata): the existing observation
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
                ttype (str):  "fast" or "nfft" or "direct"
-               cache (bool): Use cached fft for 'fast' mode -- deprecated, use nfft instead!
                fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
                zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                       Otherwise return None
@@ -2677,7 +2672,7 @@ class Image:
         # Extract uv datasample
         uv = obsh.recarr_to_ndarr(obsdata[['u', 'v']], 'f8')
         data = simobs.sample_vis(self, uv, sgrscat=sgrscat, polrep_obs=obs.polrep,
-                                 ttype=ttype, cache=cache, fft_pad_factor=fft_pad_factor,
+                                 ttype=ttype, fft_pad_factor=fft_pad_factor,
                                  zero_empty_pol=zero_empty_pol, verbose=verbose)
 
         # put visibilities into the obsdata
@@ -2781,7 +2776,7 @@ class Image:
             np.random.seed(seed=seed)
 
         obs = self.observe_same_nonoise(obs_in, sgrscat=sgrscat,ttype=ttype,
-                                        cache=False, fft_pad_factor=fft_pad_factor,
+                                        fft_pad_factor=fft_pad_factor,
                                         zero_empty_pol=True, verbose=verbose)
 
         # Jones Matrix Corruption & Calibration
