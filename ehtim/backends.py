@@ -1,9 +1,11 @@
-"""NumPy / JAX backend selection for the imaging kernels.
+"""NumPy / JAX array-module dispatch for the imaging kernels.
 
-``set_backend("jax")`` runs the kernels on JAX (GPU, autodiff); the default
-"numpy" backend is unchanged. Kernels pick their array module from their inputs
-(``array_namespace``), so they stay single-sourced and jit-safe. JAX is imported
-lazily when selected; install it with the ``[jax]`` (CPU) or ``[gpu]`` (CUDA) extra.
+Each kernel uses the array module of its inputs (``array_namespace``): pass jax arrays
+and it runs on jax, pass numpy arrays and it runs on numpy.
+
+``set_backend("jax")`` only turns on ``jax_enable_x64``; it does not change which array
+module the kernels use. ``get_backend`` returns the selected name. JAX is imported only
+when selected; install it with the ``[jax]`` (CPU) or ``[gpu]`` (CUDA) extra.
 """
 import contextlib
 import importlib.util
