@@ -1144,11 +1144,9 @@ class Obsdata:
                 dtype (str): data type of chi^2 (e.g., 'vis', 'amp', 'bs', 'cphase')
                 pol (str): polarization type ('I', 'Q', 'U', 'V', 'LL', 'RR', 'LR', or 'RL'
                 mask (arr): mask of same dimension as im.imvec
-                ttype (str): "fast" or "nfft" or "direct"
+                ttype (str): "nfft" or "direct"
                 fft_pad_factor (float): zero pad the image to (fft_pad_factor * image size) in FFT
-                conv_func ('str'):  The convolving function for gridding; 'gaussian', 'pill','cubic'
                 p_rad (int): The pixel radius for the convolving function
-                order ('str'): Interpolation order for sampling the FFT
 
                 systematic_noise (float): adds a fractional systematic noise tolerance to sigmas
                 snrcut (float): a  snr cutoff for including data in the chi^2 sum
@@ -1231,12 +1229,10 @@ class Obsdata:
                 dtype (str): data type of polarimetric chi^2 ('pvis','m','pbs')
                 pol (str): polarization type ('I', 'Q', 'U', 'V', 'LL', 'RR', 'LR', or 'RL'
                 mask (arr): mask of same dimension as im.imvec
-                ttype (str): if "fast" or "nfft" or "direct"
+                ttype (str): "nfft" or "direct"
 
                 fft_pad_factor (float): zero pad the image to (fft_pad_factor * image size) in FFT
-                conv_func ('str'):  The convolving function for gridding; 'gaussian', 'pill','cubic'
                 p_rad (int): The pixel radius for the convolving function
-                order ('str'): Interpolation order for sampling the FFT
 
                 systematic_noise (float): adds a fractional systematic noise tolerance to sigmas
                 snrcut (float): a  snr cutoff for including data in the chi^2 sum

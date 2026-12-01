@@ -72,7 +72,7 @@ def leakage_cal_new(obs, im, sites=[], leakage_tol=.1, rescale_leakage_tol=False
            pol_fit (list): list of visibilities to use; e.g., ['RL','LR'] or ['RR','LL','RL','LR']
 
            minimizer_method (str): Method for scipy.optimize.minimize (e.g., 'CG', 'BFGS')
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
 
            use_grad (bool): if True, use gradients in minimizer

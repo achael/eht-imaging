@@ -78,7 +78,7 @@ def imgsum(im_or_mov, obs, obs_uncal, outname, outdir='.', title='imgsum', comme
 
            snrcut (dict): a dictionary of snrcut values for each quantity
 
-           ttype (str): "fast" or "nfft" or "direct"
+           ttype (str): "nfft" or "direct"
            force_extrapolate (bool): if True, always extrapolate movie start/stop frames
            processes (int): number of cores to use in multiprocessing
        Returns:

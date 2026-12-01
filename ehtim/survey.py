@@ -570,7 +570,7 @@ def create_params_fixed(infile, outfile_base, outpath, ground_truth_img='None',
             save_caltab (bool): save a calibration table for each image
             nproc (int): number of parallel processes
             backend (str): either 'multiprocessing' or 'ray'
-            ttype (str): “fast” or “nfft” or “direct”
+            ttype (str): “nfft” or “direct”
             overwrite (bool): if True, write over existing files with same names - else, skip parameter set
             selfcal (bool): perform self-calibration steps during imaging
             gaintol (array): tolerance for gains to be under/over unity respectively during self-cal

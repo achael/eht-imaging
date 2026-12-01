@@ -78,7 +78,7 @@ def self_cal(obs, im, sites=[], pol='I', apply_singlepol=False, method="both",
            caltable (bool): if True, returns a Caltable instead of an Obsdata
            processes (int): number of cores to use in multiprocessing
 
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
 
            debias (bool): If True, debias the amplitudes

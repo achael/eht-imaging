@@ -58,9 +58,9 @@ REGULARIZERS_ISPECTRAL = REGULARIZERS_SPECIND + REGULARIZERS_CURV
 REGULARIZERS_POLSPECTRAL = REGULARIZERS_SPECIND_P + REGULARIZERS_CURV_P + REGULARIZERS_RM + REGULARIZERS_CM
 REGULARIZERS_SPECTRAL = REGULARIZERS_ISPECTRAL + REGULARIZERS_POLSPECTRAL
 
-# What the jax backend covers. 'fast' has no jaxified kernels, so it dies once a value is
-# traced; the _diag closures never reach a kernel at all, since their ragged dtype=object
-# data is rejected by device_put. 'logamp' is numpy-only but is a valid dispatch key.
+# What the jax backend covers. The _diag closures never reach a kernel, since their ragged
+# dtype=object data is rejected by device_put. 'logamp' is numpy-only but is a valid
+# dispatch key.
 JAX_TTYPES = ['direct', 'nfft']
 JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 
@@ -68,7 +68,7 @@ JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 MEANPOL_INIT = 0.2     # mean polarization fraction
 SIGMAPOL_INIT = 1.e-2  # perturbation scale
 
-# Random floor used when embedding masked images for the chi^2 terms (fast/nfft only); it has
+# Random floor used when embedding masked images for the chi^2 terms (nfft only); it has
 # no effect because these calls leave clipfloor at 0
 EMBED_RANDOMFLOOR = True
 
@@ -310,7 +310,7 @@ class ImagerConfig(NamedTuple):
     """
     pol: str                       # imager polarization mode ('I', 'IP', 'IV', 'IPV', 'QU', ...)
     transforms: Sequence[str]      # bounded-value transform stack applied to imcur (e.g. ['log', 'mcv'])
-    ttype: str                     # Fourier transform type ('direct', 'fast', 'nfft')
+    ttype: str                     # Fourier transform type ('direct', 'nfft')
     mf: bool                       # multifrequency-imaging master flag
     mf_config: MfConfig            # nested multifrequency expansion config
 
@@ -1014,7 +1014,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
 
     Standard dtypes route to imutils.chisqdata_*; pol dtypes route to
     polutils.chisqdata_*. Mask handling is asymmetric across the legacy
-    leaves (standard `fast`/`nfft` do not accept a mask param); this
+    leaves (standard `nfft` leaves do not accept a mask param); this
     function hides that.
 
     Parameters
@@ -1023,7 +1023,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
     prior : ehtim.image.Image
     mask : np.ndarray of bool
         Embedding mask. Passed positionally to direct + pol-nfft helpers;
-        ignored for standard fast/nfft (those helpers do not take mask).
+        ignored for standard nfft (those helpers do not take mask).
     dtype : str
         Must be a key of _CHISQDATA_DISPATCH (12 dtypes).
     config : ImagerConfig
@@ -1062,7 +1062,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
             raise Exception(f"cannot use dterm {dtype} with pol={pol}")
         pol = 'I'
 
-    # Only `direct` leaves take mask positionally; fast/nfft leaves index uv
+    # Only `direct` leaves take mask positionally; nfft leaves index uv
     # coords from obs directly and ignore the embed mask.
     if ttype == 'direct':
         out = helper(obs, prior, mask, pol=pol, **kwargs)
@@ -1124,10 +1124,9 @@ def compute_chisq_term(imcur, dtype, A, data, sigma, ttype='direct', mask=None):
     A, data, sigma
         Per-dtype Fourier matrix or matrix-tuple, observed values, and
         sigma values. Same shapes as the legacy leaf-helper signatures.
-    ttype : {'direct', 'fast', 'nfft'}
-        'fast' is not supported for pol dtypes.
+    ttype : {'direct', 'nfft'}
     mask : np.ndarray of bool, optional
-        Embedding mask used by fast / nfft leaves to expand the solver
+        Embedding mask used by nfft leaves to expand the solver
         image back onto the full grid. None or empty => no embedding.
 
     Returns
@@ -1156,7 +1155,7 @@ def compute_chisqgrad_term(imcur, dtype, A, data, sigma, ttype='direct',
     supplied explicitly -- there is no principled default since the right
     value depends on the imager's pol mode. Standard grad helpers ignore
     `pol_solve`. Returned gradient is sliced back through `mask` for
-    fast / nfft to match the legacy chisqgrad / polchisqgrad return shapes:
+    nfft to match the legacy chisqgrad / polchisqgrad return shapes:
     pol grads are (4, n_masked); standard grads are (n_masked,).
     """
     _, chisqgrad_fn, is_pol = _lookup_chisq_entry(dtype, ttype)
@@ -1300,7 +1299,7 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
         Per-data-term knobs forwarded to imutils.chisqdata. See the DataWeighting
         docstring for the field list.
     fourier_grid : FourierGridParams
-        Gridding parameters for ttype='fast' / 'nfft'. See the FourierGridParams
+        Gridding parameters for ttype='nfft'. See the FourierGridParams
         docstring for the field list.
 
     Returns
@@ -2034,7 +2033,7 @@ def check_jax_supported(ttype, dat_terms):
     Parameters
     ----------
     ttype : str
-        Transform type: 'direct', 'nfft' or 'fast'.
+        Transform type: 'direct' or 'nfft'.
     dat_terms : iterable of str
         Names of the active data terms.
 

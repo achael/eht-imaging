@@ -54,7 +54,7 @@ def plotall_compare(obslist, imlist, field1, field2,
 
            ang_unit (str): phase unit 'deg' or 'rad'
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
 
            axis (matplotlib.axes.Axes): add plot to this axis
            rangex (list): [xmin, xmax] x-axis limits
@@ -121,7 +121,7 @@ def plot_bl_compare(obslist, imlist, site1, site2, field,
 
            ang_unit (str): phase unit 'deg' or 'rad'
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            snrcut (float): a  snr cutoff
 
            axis (matplotlib.axes.Axes): add plot to this axis
@@ -188,7 +188,7 @@ def plot_cphase_compare(obslist, imlist, site1, site2, site3,
 
            ang_unit (str): phase unit 'deg' or 'rad'
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            snrcut (float): a  snr cutoff
 
            axis (matplotlib.axes.Axes): add plot to this axis
@@ -271,7 +271,7 @@ def plot_camp_compare(obslist, imlist, site1, site2, site3, site4,
            sgrscat (bool): if True, the visibilites will be blurred by the Sgr A* scattering kernel
 
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            snrcut (float): a  snr cutoff
 
            axis (matplotlib.axes.Axes): add plot to this axis
@@ -346,7 +346,7 @@ def plotall_obs_compare(obslist, field1, field2, **kwargs):
            debias (bool): If True, debias amplitudes.
            ang_unit (str): phase unit 'deg' or 'rad'
            sgrscat (bool): if True, the visibilites will be blurred by the Sgr A* scattering kernel
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
 
            rangex (list): [xmin, xmax] x-axis limits
            rangey (list): [ymin, ymax] y-axis limits
@@ -384,7 +384,7 @@ def plotall_obs_im_compare(obslist, imlist, field1, field2, **kwargs):
            debias (bool): If True, debias amplitudes.
            ang_unit (str): phase unit 'deg' or 'rad'
            sgrscat (bool): if True, the visibilites will be blurred by the Sgr A* scattering kernel
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
 
            rangex (list): [xmin, xmax] x-axis limits
            rangey (list): [ymin, ymax] y-axis limits
@@ -496,7 +496,7 @@ def plot_cphase_obs_compare(obslist,  site1, site2, site3, **kwargs):
 
            ang_unit (str): phase unit 'deg' or 'rad'
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            snrcut (float): a  snr cutoff
 
            axis (matplotlib.axes.Axes): add plot to this axis
@@ -535,7 +535,7 @@ def plot_cphase_obs_im_compare(obslist, imlist, site1, site2, site3, **kwargs):
 
            ang_unit (str): phase unit 'deg' or 'rad'
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            snrcut (float): a  snr cutoff
 
            axis (matplotlib.axes.Axes): add plot to this axis
@@ -577,7 +577,7 @@ def plot_camp_obs_compare(obslist,  site1, site2, site3, site4, **kwargs):
            sgrscat (bool): if True, the visibilites will be blurred by the Sgr A* scattering kernel
 
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            snrcut (float): a  snr cutoff
 
            axis (matplotlib.axes.Axes): add plot to this axis
@@ -620,7 +620,7 @@ def plot_camp_obs_im_compare(obslist,  imlist, site1, site2, site3, site4, **kwa
            sgrscat (bool): if True, the visibilites will be blurred by the Sgr A* scattering kernel
 
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            snrcut (float): a  snr cutoff
 
            axis (matplotlib.axes.Axes): add plot to this axis
@@ -664,7 +664,7 @@ def plotall_obs_im_cphases(obs, imlist,
            vtype (str): The visibilty type ('vis','qvis','uvis','vvis','pvis')
            ang_unit (str): phase unit 'deg' or 'rad'
            timetype (str): 'GMST' or 'UTC'
-           ttype (str): if "fast" or "nfft" use FFT to produce visibilities. Else "direct" for DTFT
+           ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
            sgrscat (bool): if True, the visibilites will be blurred by the Sgr A* scattering kernel
 
            rangex (list): [xmin, xmax] x-axis (time) limits
