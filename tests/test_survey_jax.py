@@ -195,12 +195,13 @@ def test_survey_maxcor_sizes_the_optimizer_state(name):
         f"5 -> {small} B, 50 -> {large} B")
 
 
-def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, gauss_prior):
-    # A short history converges more slowly but must still give a sensible image
+def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, flat_prior,
+                                                   recovery_floors):
+    # A short history converges more slowly, but from a flat start it must still find the source
     from ehtim.imaging.survey_gpu import run_survey_gpu
-    imgs, objs, _, chis = run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
+    imgs, objs, _, chis = run_survey_gpu(_imager(obs_direct, gauss_im, flat_prior),
                                          weight_grid={"tv": np.array([1.0, 10.0])},
-                                         maxit=60, maxcor=5)
+                                         maxit=200, maxcor=5)
     assert imgs.shape[0] == 2
     assert np.all(np.isfinite(imgs)) and np.all(np.isfinite(objs))
     assert np.all(chis["vis"] > 0)
@@ -208,7 +209,7 @@ def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, gauss_p
     for b in range(imgs.shape[0]):
         a, t = imgs[b] - imgs[b].mean(), truth - truth.mean()
         nx = float(np.sum(a * t) / np.sqrt(np.sum(a * a) * np.sum(t * t)))
-        assert nx > 0.8, f"grid point {b}: nxcorr {nx:.3f} against the source"
+        assert nx > recovery_floors.floor, f"grid point {b}: nxcorr {nx:.3f} against the source"
 
 
 @pytest.mark.parametrize("bad", [0, -1, 7.9, None])
