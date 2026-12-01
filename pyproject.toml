@@ -52,10 +52,19 @@ dev = [
     "jax-finufft>=1.3",
     "optax>=0.2",
 ]
+jax = [
+    "jax>=0.7",
+    "jax-finufft>=1.3",
+    "optax>=0.2",
+]
 gpu = [
     "jax[cuda12]>=0.7",
     "jax-finufft>=1.3",
     "optax>=0.2",
+]
+docs = [
+    "sphinx>=7,<10",
+    "sphinx_rtd_theme>=2,<4",
 ]
 
 [project.urls]
