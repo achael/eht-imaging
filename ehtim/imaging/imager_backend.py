@@ -280,7 +280,7 @@ class DataWeighting(NamedTuple):
     debias: bool                    # apply noise-bias correction to visibility amplitudes
     snrcut: dict                    # per-data-term SNR threshold (dname -> float)
     weighting: str                  # baseline weighting scheme ('natural', 'uniform')
-    systematic_noise: float         # fractional sys-noise added in quadrature to amplitudes
+    systematic_noise: float | dict  # fractional sys-noise added in quadrature, or a per-site dict
     systematic_cphase_noise: float  # absolute sys-noise added in quadrature to closure phases (deg)
     cp_uv_min: float | bool         # minimum UV-separation cut on closure phases (False = no cut)
 
