@@ -35,18 +35,16 @@ DATATERMS = ["vis", "bs", "amp", "cphase", "cphase_diag",
              "camp", "logcamp", "logcamp_diag"]
 
 # Transform type pairs to compare
-TTYPE_PAIRS = [("direct", "fast"), ("direct", "nfft"), ("nfft", "fast")]
+TTYPE_PAIRS = [("direct", "nfft")]
 
 # Cross-transform gradient agreement. The direct DFT path is the trusted reference -- its
 # gradients are finite-difference-validated in test_gradients.py -- so a tight direct-vs-nfft
-# bound effectively pins nfft gradient correctness. Pairs that include the gridded 'fast' FFT
-# are limited by its interpolation accuracy, not by a gradient bug, so they stay looser.
+# bound effectively pins nfft gradient correctness.
 GRAD_MAX_TOL_DIRECT_NFFT = 1e-2
 
 # Pinned rather than taken from NFFT_EPS_DEFAULT: the bound above is what pins nfft gradient
 # correctness, so it must not slacken when the shipped default trades accuracy for speed.
 NFFT_EPS = 1e-9
-GRAD_MAX_TOL = 0.25            # any pair containing 'fast'
 
 # Diagonalized closures orthogonalize per-timestamp covariance, which amplifies tail outliers.
 GRAD_MAX_TOL_DIAG = 0.5
@@ -145,7 +143,7 @@ class TestChisqConsistency:
     """Chi-squared values agree across transform types.
 
     Same observation data is used for both ttypes. Only the transform matrix
-    (DFT vs FFT) differs, so differences reflect the approximation error.
+    (DFT vs NFFT) differs, so differences reflect the approximation error.
     """
 
     @pytest.mark.parametrize("dtype", DATATERMS)
@@ -185,10 +183,7 @@ class TestChisqGradConsistency:
     @pytest.mark.parametrize("pair", TTYPE_PAIRS, ids=lambda p: f"{p[0]}-{p[1]}")
     def test_grad_max_frac_diff(self, chisq_setup, dtype, pair):
         _, max_frac = _gradient_comparison(chisq_setup, dtype, pair)
-        if pair == ("direct", "nfft"):
-            tol = GRAD_MAX_TOL_DIAG if dtype in DIAG_DTYPES else GRAD_MAX_TOL_DIRECT_NFFT
-        else:
-            tol = GRAD_MAX_TOL_DIAG if dtype in DIAG_DTYPES else GRAD_MAX_TOL
+        tol = GRAD_MAX_TOL_DIAG if dtype in DIAG_DTYPES else GRAD_MAX_TOL_DIRECT_NFFT
         assert max_frac < tol, (
             f"{dtype} {pair[0]}-{pair[1]}: grad max frac diff = {max_frac:.6f}"
         )
@@ -215,7 +210,7 @@ def _gradient_comparison(chisq_setup, dtype, pair):
 
 
 # ---------------------------------------------------------------------------
-# Polarimetric chi-squared (pvis / m / vvis). Pol has no 'fast' ttype.
+# Polarimetric chi-squared (pvis / m / vvis).
 # ---------------------------------------------------------------------------
 POL_DATATERMS = ["pvis", "m", "vvis"]
 POL_CHISQ_FRAC_TOL = 0.01   # direct-vs-nfft value agreement

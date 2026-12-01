@@ -784,8 +784,7 @@ def validate_params(prior, init, config, dat_term_keys, reg_term_keys, freq_list
         raise Exception(
             "'simple' and 'gs' regularizers do not work with Stokes Q, U, or V images!")
 
-    if ttype not in ['fast', 'direct', 'nfft']:
-        raise Exception("Possible ttype values are 'fast', 'direct','nfft'!")
+    obsh.check_ttype(ttype)
 
     # Catch errors in multifrequency imaging setup
     if mf:
@@ -821,9 +820,6 @@ def validate_params(prior, init, config, dat_term_keys, reg_term_keys, freq_list
         if pol in ['IPV','IQUV']:
             if 'polcv' not in transforms:
                 raise Exception("Linear+Circular polarization imaging requires 'polcv' transform!")
-
-        if (ttype not in ["direct", "nfft"]):
-            raise Exception("FFT not yet implemented in polarimetric imaging -- use NFFT!")
 
     # catch errors in general imaging setup
     if mf:
@@ -1075,8 +1071,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
     ttype = config.ttype
     pol = config.pol
 
-    if ttype not in ('direct', 'fast', 'nfft'):
-        raise Exception("Possible ttype values are 'fast', 'direct', 'nfft'!")
+    obsh.check_ttype(ttype)
 
     try:
         by_ttype = _CHISQDATA_DISPATCH[dtype]
@@ -1134,8 +1129,7 @@ def _warn_if_operator_oversized(A, dtype):
 
 def _lookup_chisq_entry(dtype, ttype):
     """Look up (chisq_fn, chisqgrad_fn, is_pol) for (dtype, ttype). Raises on miss."""
-    if ttype not in ('direct', 'fast', 'nfft'):
-        raise Exception("Possible ttype values are 'fast', 'direct', 'nfft'!")
+    obsh.check_ttype(ttype)
     try:
         entry = _CHISQ_DISPATCH[dtype]
     except KeyError:

@@ -975,9 +975,9 @@ class TestComputeChisqDict:
         for key in method_result:
             np.testing.assert_array_equal(method_result[key], backend_result[key])
 
-    @pytest.mark.parametrize("ttype", ["direct", "fast", "nfft"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
     def test_all_ttypes(self, gauss_im, observe, initialize_imager, ttype):
-        """Backend works for all three transform types."""
+        """Backend works for both transform types."""
         obs = observe(gauss_im, ttype=ttype)
         imgr, imcur = initialize_imager(obs, gauss_im, {"vis": 100}, ttype=ttype)
         result = _call_backend_chisq_dict(imgr, imcur)
@@ -1121,9 +1121,9 @@ class TestComputeChisqgradDict:
             np.testing.assert_allclose(method_result[key], backend_result[key],
                                        rtol=1e-15, atol=0)
 
-    @pytest.mark.parametrize("ttype", ["direct", "fast", "nfft"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
     def test_all_ttypes(self, gauss_im, observe, initialize_imager, ttype):
-        """Backend works for all three transform types."""
+        """Backend works for both transform types."""
         obs = observe(gauss_im, ttype=ttype)
         imgr, imcur = initialize_imager(obs, gauss_im, {"vis": 100}, ttype=ttype)
         result = _call_backend_chisqgrad_dict(imgr, imcur)
@@ -3021,8 +3021,7 @@ class TestValidateParams:
     def test_invalid_ttype_raises(self, gauss_im):
         cfg = self._baseline(gauss_im)
         cfg['ttype'] = 'bogus'
-        with pytest.raises(Exception,
-                           match=r"Possible ttype values are 'fast', 'direct','nfft'!"):
+        with pytest.raises(ValueError, match="ttype must be 'direct' or 'nfft'"):
             self._call(**cfg)
 
     # ---- multifrequency ----
@@ -3138,15 +3137,10 @@ class TestValidateParams:
                            match="Linear\\+Circular polarization imaging requires 'polcv' transform!"):
             self._call(**cfg)
 
-    def test_pol_with_fast_ttype_raises(self, gauss_im):
+    def test_fast_ttype_raises(self, gauss_im):
         cfg = self._baseline(gauss_im)
-        cfg['pol'] = 'IP'
-        cfg['transforms'] = ['log', 'mcv']
         cfg['ttype'] = 'fast'
-        cfg['dat_term_keys'] = ['pvis']
-        cfg['reg_term_keys'] = ['msimple']
-        with pytest.raises(Exception,
-                           match="FFT not yet implemented in polarimetric imaging"):
+        with pytest.raises(ValueError, match="removed in ehtim 2.0"):
             self._call(**cfg)
 
     # ---- data / regularizer term presence + validity ----
@@ -3427,17 +3421,6 @@ class TestComputeChisqdataTerm:
         self._data_sigma_equal(legacy, new)
 
     @pytest.mark.parametrize("dtype", STD_DTYPES)
-    def test_parity_fast_standard(self, gauss_im, obs_fast, dtype):
-        from ehtim.imaging.imager_utils import chisqdata
-        mask = self._full_mask(gauss_im)
-        kw = self._kwargs()
-        legacy = chisqdata(obs_fast, gauss_im, mask, dtype, pol='I',
-                           ttype='fast', **kw)
-        new = compute_chisqdata_term(obs_fast, gauss_im, mask, dtype,
-                                     self._config(ttype='fast', pol='I'), **kw)
-        self._data_sigma_equal(legacy, new)
-
-    @pytest.mark.parametrize("dtype", STD_DTYPES)
     def test_parity_nfft_standard(self, gauss_im, obs_nfft, dtype):
         from ehtim.imaging.imager_utils import chisqdata
         mask = self._full_mask(gauss_im)
@@ -3476,15 +3459,15 @@ class TestComputeChisqdataTerm:
             compute_chisqdata_term(obs_direct, gauss_im, mask, 'bogus',
                                    self._config(ttype='direct', pol='I'))
 
-    def test_pol_with_fast_raises(self, gauss_im_pol, obs_direct):
-        mask = self._full_mask(gauss_im_pol)
-        with pytest.raises(Exception, match="not supported for dtype"):
-            compute_chisqdata_term(obs_direct, gauss_im_pol, mask, 'pvis',
-                                   self._config(ttype='fast', pol='IP'))
+    def test_fast_raises(self, gauss_im, obs_direct):
+        mask = self._full_mask(gauss_im)
+        with pytest.raises(ValueError, match="removed in ehtim 2.0"):
+            compute_chisqdata_term(obs_direct, gauss_im, mask, 'vis',
+                                   self._config(ttype='fast', pol='I'))
 
     def test_invalid_ttype_raises(self, gauss_im, obs_direct):
         mask = self._full_mask(gauss_im)
-        with pytest.raises(Exception, match="Possible ttype values"):
+        with pytest.raises(ValueError, match="ttype must be 'direct' or 'nfft'"):
             compute_chisqdata_term(obs_direct, gauss_im, mask, 'vis',
                                    self._config(ttype='bogus', pol='I'))
 
@@ -3577,20 +3560,6 @@ class TestComputeChisqTerm(_ChisqTermFixtures):
         np.testing.assert_allclose(new, legacy, rtol=1e-12, atol=1e-15)
 
     @pytest.mark.parametrize("dtype", _ChisqTermFixtures.STD_DTYPES)
-    def test_parity_fast_standard(self, gauss_im, obs_fast, dtype):
-        from ehtim.imaging.imager_utils import chisq
-        mask = self._partial_mask(gauss_im)
-        A, data, sigma = self._data_tuple(obs_fast, gauss_im, mask, dtype,
-                                          'fast', 'I')
-        # Solver-space imcur: only the masked subset.
-        imvec = gauss_im.imvec[mask]
-        imcur = np.array([imvec])
-        legacy = chisq(imvec, A, data, sigma, dtype, ttype='fast', mask=mask)
-        new = compute_chisq_term(imcur, dtype, A, data, sigma,
-                                 ttype='fast', mask=mask)
-        np.testing.assert_allclose(new, legacy, rtol=1e-12, atol=1e-15)
-
-    @pytest.mark.parametrize("dtype", _ChisqTermFixtures.STD_DTYPES)
     def test_parity_nfft_standard(self, gauss_im, obs_nfft, dtype):
         from ehtim.imaging.imager_utils import chisq
         mask = self._partial_mask(gauss_im)
@@ -3633,14 +3602,14 @@ class TestComputeChisqTerm(_ChisqTermFixtures):
         with pytest.raises(Exception, match="data term .* not recognized"):
             compute_chisq_term(imcur, 'bogus', None, None, None, ttype='direct')
 
-    def test_pol_with_fast_raises(self, gauss_im_pol):
-        imcur = self._imcur_pol(gauss_im_pol)
-        with pytest.raises(Exception, match="not supported for dtype"):
-            compute_chisq_term(imcur, 'pvis', None, None, None, ttype='fast')
+    def test_fast_raises(self, gauss_im):
+        imcur = np.array([gauss_im.imvec])
+        with pytest.raises(ValueError, match="removed in ehtim 2.0"):
+            compute_chisq_term(imcur, 'vis', None, None, None, ttype='fast')
 
     def test_invalid_ttype_raises(self, gauss_im):
         imcur = np.array([gauss_im.imvec])
-        with pytest.raises(Exception, match="Possible ttype values"):
+        with pytest.raises(ValueError, match="ttype must be 'direct' or 'nfft'"):
             compute_chisq_term(imcur, 'vis', None, None, None, ttype='bogus')
 
     def test_1d_imcur_standard_dtype(self, gauss_im, obs_direct):
@@ -3670,19 +3639,6 @@ class TestComputeChisqgradTerm(_ChisqTermFixtures):
                            ttype='direct', mask=mask)
         new = compute_chisqgrad_term(imcur, dtype, A, data, sigma,
                                      ttype='direct', mask=mask)
-        np.testing.assert_allclose(new, legacy, rtol=1e-12, atol=1e-15)
-
-    @pytest.mark.parametrize("dtype", _ChisqTermFixtures.STD_DTYPES)
-    def test_parity_fast_standard(self, gauss_im, obs_fast, dtype):
-        from ehtim.imaging.imager_utils import chisqgrad
-        mask = self._partial_mask(gauss_im)
-        A, data, sigma = self._data_tuple(obs_fast, gauss_im, mask, dtype,
-                                          'fast', 'I')
-        imvec = gauss_im.imvec[mask]
-        imcur = np.array([imvec])
-        legacy = chisqgrad(imvec, A, data, sigma, dtype, ttype='fast', mask=mask)
-        new = compute_chisqgrad_term(imcur, dtype, A, data, sigma,
-                                     ttype='fast', mask=mask)
         np.testing.assert_allclose(new, legacy, rtol=1e-12, atol=1e-15)
 
     @pytest.mark.parametrize("dtype", _ChisqTermFixtures.STD_DTYPES)
@@ -3969,13 +3925,10 @@ class TestDirectMatrixSizeWarning:
                                          _direct_config(make_test_config))
             assert len(got) == 1, f"{dtype} raised {len(got)} warnings"
 
-    @pytest.mark.parametrize("ttype", ["fast", "nfft"])
-    def test_silent_on_the_gridded_transforms(self, obs_direct, gauss_prior,
-                                              make_test_config, monkeypatch,
-                                              ttype):
-        # Gridded transforms have no dense operator to warn about.
+    def test_silent_on_nfft(self, obs_direct, gauss_prior, make_test_config, monkeypatch):
+        # nfft has no dense operator to warn about.
         monkeypatch.setattr(ehc, "DIRECT_MATRIX_WARN_GB", 1e-12)
-        cfg = make_test_config(pol="I", mf=False)._replace(ttype=ttype)
+        cfg = make_test_config(pol="I", mf=False)._replace(ttype="nfft")
         got, _ = _chisqdata_warnings(obs_direct, gauss_prior, "vis", cfg)
         assert got == []
 

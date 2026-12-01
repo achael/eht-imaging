@@ -198,6 +198,8 @@ def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
            (Obsdata): an observation object
     """
 
+    obsh.check_ttype(ttype)
+
     if polrep_obs == 'stokes':
         im = im_org.switch_polrep('stokes', 'I')
         pollist = ['I', 'Q', 'U', 'V']  # TODO what if we have to I image?
@@ -230,8 +232,6 @@ def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
 
     # Get visibilities from straightforward FFT
     if ttype == "fast":
-        obsh.warn_fast_ttype_deprecated()
-
         # Padded image size
         npad = fft_pad_factor * np.max((im.xdim, im.ydim))
         npad = obsh.power_of_two(npad)

@@ -1162,11 +1162,9 @@ class Movie:
         if (np.abs(self.rf - obs.rf)/obs.rf > tolerance):
             raise Exception("Movie frequency is not the same as observation frequency!")
 
-        if ttype == 'direct' or ttype == 'fast' or ttype == 'nfft':
-            if verbose:
-                print("Producing clean visibilities from movie with " + ttype + " FT . . . ")
-        else:
-            raise Exception(f"ttype={ttype}, options for ttype are 'direct', 'fast', 'nfft'")
+        obsh.check_ttype(ttype)
+        if verbose:
+            print("Producing clean visibilities from movie with " + ttype + " FT . . . ")
 
         # Get data
         obslist = obs.tlist()

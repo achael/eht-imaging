@@ -13,8 +13,8 @@ mix (amp + closure phase + log closure amplitude); polarimetric runs
 add pvis + m. niter=3 exercises the converge loop with inter-round
 blurring.
 
-Covers all three transform types (direct / fast / nfft) and both
-Stokes-I and polarimetric (IP) imaging.
+Covers both transform types (direct / nfft) and both Stokes-I and
+polarimetric (IP) imaging.
 """
 
 import warnings
@@ -84,7 +84,7 @@ def _imager_kwargs_polarimetric(ttype):
 class TestEndToEndReconstruction:
     """Gaussian source -> simulate -> reconstruct -> verify (1F.1)."""
 
-    @pytest.mark.parametrize("ttype", ["direct", "fast"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
     def test_recovers_gaussian_stokes_i(self, gauss_im, observe, ttype):
         obs = observe(gauss_im, ttype=ttype, seed=42)
         prior = _independent_prior(gauss_im.total_flux())
@@ -103,24 +103,7 @@ class TestEndToEndReconstruction:
         assert errors[0] > STOKES_I_NXCORR_MIN, (
             f"nxcorr={errors[0]:.3f} below {STOKES_I_NXCORR_MIN} threshold")
 
-    def test_recovers_gaussian_stokes_i_nfft(self, gauss_im, observe):
-        obs = observe(gauss_im, ttype="nfft", seed=42)
-        prior = _independent_prior(gauss_im.total_flux())
-        imgr = eh.imager.Imager(
-            obs, prior, prior_im=prior, flux=gauss_im.total_flux(),
-            **_imager_kwargs_stokes_i("nfft"),
-        )
-        out = imgr.make_image_I(niter=3, show_updates=False)
-
-        assert out.total_flux() == pytest.approx(
-            gauss_im.total_flux(), rel=FLUX_REL_TOL,
-        )
-        (errors, _, _) = out.compare_images(
-            gauss_im, metric=["nxcorr"], blur_frac=0.0,
-        )
-        assert errors[0] > STOKES_I_NXCORR_MIN
-
-    @pytest.mark.parametrize("ttype", ["direct", "fast"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
     def test_recovers_gaussian_stokes_i_diag(self, gauss_im, observe, ttype):
         obs = observe(gauss_im, ttype=ttype, seed=42)
         prior = _independent_prior(gauss_im.total_flux())
@@ -276,12 +259,10 @@ class TestEndToEndReconstruction:
     #     assert np.max(frac) < 1e-2
 
 
-def test_imager_fast_ttype_warns_deprecated(gauss_im, observe):
-    """Constructing an Imager with ttype='fast' emits the imaging-context
-    DeprecationWarning noting that gradients are inaccurate."""
+def test_imager_fast_ttype_raises(gauss_im, observe):
     obs = observe(gauss_im, ttype="nfft")
     prior = _independent_prior(gauss_im.total_flux())
-    with pytest.warns(DeprecationWarning, match=r"gradients are inaccurate"):
+    with pytest.raises(ValueError, match="removed in ehtim 2.0"):
         eh.imager.Imager(
             obs, prior, prior_im=prior, flux=gauss_im.total_flux(),
             **_imager_kwargs_stokes_i("fast"),
