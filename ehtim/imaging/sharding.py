@@ -9,9 +9,12 @@ function with the same signature as the single-device one, so the optax loop in
 There are two ways to divide the work:
 
 - `shard_axis="baseline"` gives each GPU a slice of the visibilities. This is the general
-  case and works for any dataset.
-- `shard_axis="frequency"` gives each GPU a few frequency channels. Only useful for
-  multifrequency data, and you need at least as many channels as GPUs.
+  case: any data term and transform the jax backend supports (so not `fast`, `logamp` or
+  the `_diag` closures).
+- `shard_axis="frequency"` gives each GPU a few frequency channels. It needs
+  multifrequency data (`n_obs > 1`), dense vis/amp terms only (closure terms and nfft are
+  rejected), and the same number of visibilities in every channel. With fewer channels
+  than GPUs, the padding leaves some GPUs idle.
 
 Padding. jax insists that the split axis divide evenly across the GPUs, and real datasets
 rarely oblige, so each data term is padded up to a multiple of the device count. The padded
@@ -20,7 +23,7 @@ chi^2, and the operator is set to one rather than zero, so the padded sample sta
 (a zero would put us at log(0) or angle(0) in the closure terms). Padding still inflates
 the 1/len(data) normalization, so each chi^2 is scaled back by pad_len/true_len. With that
 in place the sharded objective agrees with the single-device one to the last bit, for the
-linear terms (vis, amp) and the closure terms alike.
+linear terms (vis, amp) and, on the baseline axis, the closure terms.
 
 Fourier transforms. The `direct` transform simply shards its dense matrix and adds up the
 pieces with shard_map and pmean. The `nfft` transform needs more care: jax_finufft's nufft2
