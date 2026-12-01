@@ -571,6 +571,15 @@ class Caltable:
            mixed array. Data in another polrep is converted there and back.
            Feed types are read from every station in obs.tarr, with or without data.
 
+           The round trip through another polrep mixes the sigmas: every sigma comes
+           back as the rms of the four, even with unit gains. Circ data from an
+           all-'xy' array with RL/LR sigmas twice RR/LL returns RR/LL about 1.6x
+           larger and RL/LR about 0.8x.
+
+           For linear feeds on frcal=True data, field rotation was removed before the
+           gains, so X and Y gains that differ can only approximate the corruption.
+           applycal warns when this happens.
+
            Args:
                obs (Obsdata): The observation  with data to be calibrated
                interp (str): Interpolation method ('linear','nearest','cubic')
@@ -623,8 +632,10 @@ class Caltable:
         orig_polrep = obs.polrep
         if obs.polrep != cal_polrep:
             if cal_polrep == 'mixed':
+                linear = sorted(obs.tarr['site'][obs.tarr['feed_type'] != 'rl'])
                 raise ValueError(f"cannot calibrate polrep={obs.polrep!r} data from a mixed-feed "
-                                 "array; there is no single feed basis to convert it to")
+                                 "array; there is no single feed basis to convert it to "
+                                 f"(linear-feed stations in obs.tarr: {', '.join(linear)})")
             obs = obs.switch_polrep(cal_polrep)
 
         p1interp = {}
@@ -645,6 +656,20 @@ class Caltable:
                                               fill_value=fill_value, bounds_error=False)
             p2interp[site] = relaxed_interp1d(time_mjd, self.gains[site]['p2scale'], kind=interp,
                                               fill_value=fill_value, bounds_error=False)
+
+        # field rotation does not commute with unequal X/Y gains, so a diagonal
+        # gain table only approximates the corruption on frcal=True linear data
+        if obs.frcal and singlepol is None:
+            unequal = sorted(
+                site for site in obs.tarr['site'][obs.tarr['feed_type'] == 'xy']
+                if site in p1interp
+                and np.any(self.gains[site]['p1scale'] != self.gains[site]['p2scale']))
+            if unequal:
+                warnings.warn(
+                    f"Linear-feed stations {', '.join(unequal)} have different X and Y "
+                    "gains, but obs.frcal is True: field rotation was removed before the "
+                    "gains, so a diagonal gain table only approximates the corruption.",
+                    MixedPolConventionWarning, stacklevel=2)
 
         # p1/p2 are each station's own feeds in every polrep, so one formula covers all
         bllist = obs.bllist()

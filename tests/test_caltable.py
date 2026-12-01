@@ -125,15 +125,10 @@ def _unity_caltable(obs):
 
 
 def _assert_same_calibration(a, b):
-    """Two calibrated observations agree slot by slot.
-
-    Not bit-exact: numpy's complex multiply can round the last bit differently
-    from run to run, so repeated applycal calls can differ by ~1e-16.
-    """
+    """Two calibrated observations agree exactly, slot by slot."""
     for slot in ('p1p1', 'p2p2', 'p1p2', 'p2p1'):
         for kind in ('vis', 'sigma'):
-            np.testing.assert_allclose(a.data[slot + kind], b.data[slot + kind],
-                                       rtol=BIT_CLEAN_RTOL, atol=BIT_CLEAN_ATOL)
+            np.testing.assert_array_equal(a.data[slot + kind], b.data[slot + kind])
 
 
 def test_applycal_unity_preserves_data(obs_direct):
@@ -1514,8 +1509,7 @@ class TestApplycalWarnsOnDterms:
             out_leaky = ct_leaky.applycal(obs_direct)
 
         for field in ('vis', 'sigma'):
-            np.testing.assert_allclose(out_plain.data[field], out_leaky.data[field],
-                                       rtol=BIT_CLEAN_RTOL, atol=BIT_CLEAN_ATOL)
+            np.testing.assert_array_equal(out_plain.data[field], out_leaky.data[field])
 
 
 class TestPlottingWithDterms:
@@ -2112,13 +2106,66 @@ class TestApplycalFeedBasis:
         for flag in flags:
             assert getattr(out, flag) == getattr(obs, flag), flag
 
-    def test_circ_data_on_mixed_array_raises(self, obs_pol_direct):
-        obs = _mixed_obs(obs_pol_direct, _first_sites(obs_pol_direct, 1))
+    @pytest.mark.parametrize('polrep', ['circ', 'stokes', 'lin'])
+    def test_non_mixed_data_on_mixed_array_raises(self, obs_pol_direct, polrep):
+        """The error names the linear station that makes the array mixed."""
+        linear_site = _first_sites(obs_pol_direct, 1)[0]
+        obs = _mixed_obs(obs_pol_direct, [linear_site])
         ct = _scale_caltable(obs, {}, obs.tarr)
-        obs_circ = obs_pol_direct.switch_polrep('circ')
-        obs_circ.tarr = obs.tarr
-        with pytest.raises(ValueError, match='mixed-feed'):
-            ct.applycal(obs_circ)
+        obs_other = obs_pol_direct.switch_polrep(polrep)
+        obs_other.tarr = obs.tarr
+        with pytest.raises(ValueError, match=f"mixed-feed.*{linear_site}"):
+            ct.applycal(obs_other)
+
+
+class TestApplycalFrcalWarning:
+    """Unequal X/Y gains on frcal=True linear data only approximate the corruption."""
+
+    @staticmethod
+    def _applycal(obs, scales, **kwargs):
+        ct = _scale_caltable(obs, scales, obs.tarr)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            ct.applycal(obs, interp='nearest', **kwargs)
+        return [str(w.message) for w in caught if 'frcal' in str(w.message)]
+
+    @pytest.mark.parametrize('array', ['linear', 'mixed'])
+    def test_warns_naming_linear_sites(self, obs_pol_direct, array):
+        if array == 'linear':
+            obs = _linear_obs(obs_pol_direct)
+            linear = list(obs.tarr['site'])
+        else:
+            linear = _first_sites(obs_pol_direct, 2)
+            obs = _mixed_obs(obs_pol_direct, linear)
+        obs.frcal = True
+        messages = self._applycal(obs, _random_site_gains(obs.tarr['site']))
+        assert len(messages) == 1
+        for site in linear:
+            assert site in messages[0]
+        circular = set(obs.tarr['site']) - set(linear)
+        assert not any(site in messages[0] for site in circular)
+
+    def test_silent_when_frcal_false(self, obs_pol_direct):
+        obs = _linear_obs(obs_pol_direct)
+        obs.frcal = False
+        assert not self._applycal(obs, _random_site_gains(obs.tarr['site']))
+
+    def test_silent_with_equal_gains(self, obs_pol_direct):
+        obs = _linear_obs(obs_pol_direct)
+        obs.frcal = True
+        gains = _random_site_gains(obs.tarr['site'])
+        assert not self._applycal(obs, {s: (g[0], g[0]) for s, g in gains.items()})
+
+    def test_silent_with_force_singlepol(self, obs_pol_direct):
+        obs = _linear_obs(obs_pol_direct)
+        obs.frcal = True
+        assert not self._applycal(obs, _random_site_gains(obs.tarr['site']),
+                                  force_singlepol='X')
+
+    def test_silent_on_circular_array(self, obs_pol_direct):
+        obs = obs_pol_direct.switch_polrep('circ')
+        obs.frcal = True
+        assert not self._applycal(obs, _random_site_gains(obs.tarr['site']))
 
 
 class TestApplycalForceSinglepol:
