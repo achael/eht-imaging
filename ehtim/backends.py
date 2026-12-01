@@ -3,7 +3,7 @@
 ``set_backend("jax")`` runs the kernels on JAX (GPU, autodiff); the default
 "numpy" backend is unchanged. Kernels pick their array module from their inputs
 (``array_namespace``), so they stay single-sourced and jit-safe. JAX is imported
-lazily when selected; install it with the ``[dev]`` (CPU) or ``[gpu]`` (CUDA) extra.
+lazily when selected; install it with the ``[jax]`` (CPU) or ``[gpu]`` (CUDA) extra.
 """
 import contextlib
 import importlib.util
