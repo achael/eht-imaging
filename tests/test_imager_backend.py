@@ -548,12 +548,10 @@ class TestPolWeightingWarning:
                                 transform=transform or ["log", "mcv"], maxit=2, **kwargs)
 
     @pytest.mark.parametrize("term,pol,transform,reg", POL_CASES, ids=POL_IDS)
-    @pytest.mark.parametrize("setting", ["snrcut", "debias", "systematic_noise",
-                                         "weighting"])
+    @pytest.mark.parametrize("setting", ["snrcut", "systematic_noise", "weighting"])
     def test_warns_for_every_pol_term_and_setting(self, gauss_im_pol, observe, term, pol,
                                                   transform, reg, setting):
-        kwargs = {"snrcut": {term: 5.0}, "debias": True, "systematic_noise": 0.1,
-                  "weighting": "uniform"}
+        kwargs = {"snrcut": {term: 5.0}, "systematic_noise": 0.1, "weighting": "uniform"}
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingIgnoredWarning, match="polarimetric data terms"):
             self._imager(obs, gauss_im_pol, term=term, pol=pol, transform=transform,
@@ -569,9 +567,8 @@ class TestPolWeightingWarning:
 
     @pytest.mark.parametrize("setting,expect", [
         ({"systematic_noise": 0.1}, "systematic_noise"),
-        ({"debias": True}, "debias"),
         ({"weighting": "uniform"}, "weighting='uniform'"),
-    ], ids=["systematic_noise", "debias", "weighting"])
+    ], ids=["systematic_noise", "weighting"])
     def test_the_warning_names_the_setting_that_was_dropped(self, gauss_im_pol, observe,
                                                             setting, expect):
         # Check that the message names the setting that was ignored
@@ -625,14 +622,16 @@ class TestPolWeightingWarning:
         assert not np.array_equal(np.asarray(base._data_tuples["amp"][1]),
                                   np.asarray(weighted._data_tuples["amp"][1]))
 
-    def test_debias_leaves_the_pol_data_alone(self, gauss_im_pol, observe):
-        # debias changes the data rather than the sigmas
+    def test_debias_does_not_warn_and_leaves_the_pol_data_alone(self, gauss_im_pol, observe,
+                                                                recwarn):
+        # debias only applies to amplitudes, and the pol terms are complex
         obs = observe(gauss_im_pol, seed=42)
         base = self._imager(obs, gauss_im_pol)
         base.init_imager()
-        with pytest.warns(PolWeightingIgnoredWarning):
-            deb = self._imager(obs, gauss_im_pol, debias=True)
-            deb.init_imager()
+        deb = self._imager(obs, gauss_im_pol, debias=True)
+        deb.init_imager()
+        assert not [w for w in recwarn
+                    if issubclass(w.category, PolWeightingIgnoredWarning)]
         assert np.array_equal(np.asarray(base._data_tuples["pvis"][0]),
                               np.asarray(deb._data_tuples["pvis"][0]))
         assert not np.array_equal(np.asarray(base._data_tuples["amp"][0]),

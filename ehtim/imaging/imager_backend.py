@@ -1306,13 +1306,11 @@ def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
     if not pol_terms:
         return
 
-    # maxset, cp_uv_min and systematic_cphase_noise only apply to closure terms, and there
-    # are no polarimetric closure terms
+    # maxset, cp_uv_min and systematic_cphase_noise only apply to closure terms and debias
+    # only to amplitudes; the polarimetric terms are neither
     ignored = []
     if any(data_weighting.snrcut.get(term, 0.) for term in pol_terms):
         ignored.append("snrcut")
-    if data_weighting.debias:
-        ignored.append("debias")
     noise = data_weighting.systematic_noise
     if any(noise.values()) if isinstance(noise, dict) else noise:
         ignored.append("systematic_noise")
@@ -1321,7 +1319,6 @@ def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
     if not ignored:
         return
 
-    # No single stacklevel points at user code for both Imager() and direct calls
     warnings.warn(
         f"the polarimetric data terms {pol_terms} ignore {', '.join(ignored)}; "
         f"data weighting only applies to the Stokes-I terms.",

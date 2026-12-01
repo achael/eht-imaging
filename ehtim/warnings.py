@@ -61,8 +61,8 @@ class MixedPolUnpackNaNWarning(UserWarning):
 class PolWeightingIgnoredWarning(UserWarning):
     """Emitted when data weighting is set but the polarimetric terms ignore it.
 
-    The polarimetric data terms (pvis, m, vvis) do not use snrcut, debias, systematic
-    noise or uv weighting, so these settings only affect the Stokes-I terms. Suppressible:
+    The polarimetric data terms (pvis, m, vvis) do not use snrcut, systematic noise or
+    uv weighting, so these settings only affect the Stokes-I terms. Suppressible:
 
         warnings.filterwarnings(
             'ignore', category=ehtim.warnings.PolWeightingIgnoredWarning
