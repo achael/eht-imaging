@@ -219,10 +219,12 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
         else:
             vg, lossfn = value_and_grad, loss
 
+        # Stop condition: keep going until maxiter, gtol or ftol is met
         def cond(carry):
             i, _, _, gnorm, _, _, nsmall = carry
             return (i < maxiter) & (gnorm > gtol) & (nsmall < _FTOL_STEPS)
 
+        # One optax step, plus the gradient norm and value change the stop condition reads
         def body(carry):
             i, x, st, _, prev, _, nsmall = carry
             x, st, val, grad = _optax_step(gt, needs_ls, vg, lossfn, x, st)
@@ -230,12 +232,14 @@ def _run_optax(gt, needs_ls, value_and_grad, loss, x0, optdict, aux=None):
             nsmall = jnp.where(rel <= ftol, nsmall + 1, 0)
             return (i + 1, x, st, jnp.linalg.norm(grad), val, rel, nsmall)
 
+        # Main optimizer loop, run on device with jax.lax.while_loop
         init = (0, x_init, gt.init(x_init), jnp.inf, jnp.inf, jnp.inf, 0)
         i, x, _, gnorm_loop, _, dval, nsmall = jax.lax.while_loop(cond, body, init)
         # Re-evaluate at the returned point; the loop's value and gradient predate its last step
         val, grad = vg(x)
         return x, val, i, jnp.linalg.norm(grad), dval, gnorm_loop, nsmall
 
+    # Run the optimizer, then package the result like scipy.optimize.minimize does
     x, val, nit, gnorm, dval, gnorm_loop, nsmall = run(x0, aux)
     val, nit, gnorm, dval, gnorm_loop = float(val), int(nit), float(gnorm), float(dval), float(gnorm_loop)
 
