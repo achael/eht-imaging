@@ -3254,14 +3254,15 @@ class TestPolChisqdataNaNRows:
     def test_drops_missing_rows(self, obs_missing, gauss_im_pol, dtype, ndrop, conj, ttype):
         import ehtim.imaging.pol_imager_utils as pu
         if ttype == "direct":
-            mask = np.ones(gauss_im_pol.imvec.size, dtype=bool)
-            call = lambda: getattr(pu, f"chisqdata_{dtype}")(obs_missing, gauss_im_pol, mask)
+            fn = getattr(pu, f"chisqdata_{dtype}")
+            args = (obs_missing, gauss_im_pol, np.ones(gauss_im_pol.imvec.size, dtype=bool))
         else:
-            call = lambda: getattr(pu, f"chisqdata_{dtype}_nfft")(obs_missing, gauss_im_pol)
+            fn = getattr(pu, f"chisqdata_{dtype}_nfft")
+            args = (obs_missing, gauss_im_pol)
         nrows = len(obs_missing.data) * (2 if conj else 1)
         ndrop = ndrop * (2 if conj else 1)
         with pytest.warns(ehw.PolDataNaNWarning, match=f"dropped {ndrop} of {nrows} rows"):
-            data, sigma, A = call()
+            data, sigma, A = fn(*args)
         assert len(data) == len(sigma) == nrows - ndrop
         assert np.all(np.isfinite(data)) and np.all(np.isfinite(sigma))
         nuv = A.shape[0] if ttype == "direct" else len(A[0].uv)
