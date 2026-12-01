@@ -69,11 +69,9 @@ MAXSET = False
 CP_UV_MIN = False
 SYSTEMATIC_CPHASE_NOISE = 0.0
 
-# FFT/NFFT-specific
+# NFFT-specific
 FFT_PAD_FACTOR = 10
 P_RAD = 12
-CONV_FUNC = "gaussian"
-FFT_INTERP_ORDER = 3
 
 # Random seed for image perturbation in fixtures
 RNG_SEED = 4
@@ -129,12 +127,9 @@ def _chisq_kwargs(ttype):
         "cp_uv_min": CP_UV_MIN,
         "systematic_cphase_noise": SYSTEMATIC_CPHASE_NOISE,
     }
-    if ttype in ("fast", "nfft"):
+    if ttype == "nfft":
         kwargs["fft_pad_factor"] = FFT_PAD_FACTOR
         kwargs["p_rad"] = P_RAD
-        kwargs["conv_func"] = CONV_FUNC
-        kwargs["order"] = FFT_INTERP_ORDER
-    if ttype == "nfft":
         kwargs["nfft_eps"] = NFFT_EPS
     return kwargs
 

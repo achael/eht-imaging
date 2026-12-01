@@ -1569,10 +1569,7 @@ class TestFourierGridParams:
     field set, immutability, parity with the underlying _fft_* attrs, and
     kwarg overrides / defaults landing in the right slots."""
 
-    EXPECTED_FIELDS = (
-        "fft_pad_factor", "fft_conv_func", "fft_gridder_prad", "fft_interp_order",
-        "nfft_eps", "nfft_nthreads",
-    )
+    EXPECTED_FIELDS = ("fft_pad_factor", "fft_gridder_prad", "nfft_eps", "nfft_nthreads")
 
     def test_full_fft_returns_namedtuple(self, gauss_im, observe, initialize_imager):
         imgr, _ = initialize_imager(observe(gauss_im), gauss_im, {"vis": 100})
@@ -1583,9 +1580,7 @@ class TestFourierGridParams:
         imgr, _ = initialize_imager(observe(gauss_im), gauss_im, {"vis": 100})
         fp = imgr._fft_params()
         assert fp.fft_pad_factor == imgr._fft_pad_factor
-        assert fp.fft_conv_func == imgr._fft_conv_func
         assert fp.fft_gridder_prad == imgr._fft_gridder_prad
-        assert fp.fft_interp_order == imgr._fft_interp_order
         assert fp.nfft_eps == imgr._nfft_eps
         assert fp.nfft_nthreads == imgr._nfft_nthreads
 
@@ -1604,25 +1599,20 @@ class TestFourierGridParams:
         imgr = eh.imager.Imager(
             obs, gauss_im, prior_im=gauss_im, flux=gauss_im.total_flux(),
             data_term={"vis": 100}, ttype="direct", pol="I",
-            fft_pad_factor=4, fft_conv_func="pillbox", fft_gridder_prad=3,
-            fft_interp_order=5, nfft_eps=1e-12, nfft_nthreads=2,
+            fft_pad_factor=4, fft_gridder_prad=3, nfft_eps=1e-12, nfft_nthreads=2,
         )
         imgr.check_params()
         imgr.check_limits()
         imgr.init_imager()
         fp = imgr._fft_params()
         assert fp.fft_pad_factor == 4
-        assert fp.fft_conv_func == "pillbox"
         assert fp.fft_gridder_prad == 3
-        assert fp.fft_interp_order == 5
         assert fp.nfft_eps == 1e-12
         assert fp.nfft_nthreads == 2
 
     def test_defaults_preserved(self, gauss_im, observe, initialize_imager):
         from ehtim.const_def import (
-            FFT_INTERP_DEFAULT,
             FFT_PAD_DEFAULT,
-            GRIDDER_CONV_FUNC_DEFAULT,
             GRIDDER_P_RAD_DEFAULT,
             NFFT_EPS_DEFAULT,
             NFFT_NTHREADS_DEFAULT,
@@ -1630,11 +1620,16 @@ class TestFourierGridParams:
         imgr, _ = initialize_imager(observe(gauss_im), gauss_im, {"vis": 100})
         fp = imgr._fft_params()
         assert fp.fft_pad_factor == FFT_PAD_DEFAULT
-        assert fp.fft_conv_func == GRIDDER_CONV_FUNC_DEFAULT
         assert fp.fft_gridder_prad == GRIDDER_P_RAD_DEFAULT
-        assert fp.fft_interp_order == FFT_INTERP_DEFAULT
         assert fp.nfft_eps == NFFT_EPS_DEFAULT
         assert fp.nfft_nthreads == NFFT_NTHREADS_DEFAULT
+
+    @pytest.mark.parametrize("name", ["fft_conv_func", "fft_interp_order"])
+    def test_fast_only_options_raise(self, gauss_im, observe, name):
+        with pytest.raises(ValueError, match=f"{name} only applied to ttype='fast'"):
+            eh.imager.Imager(observe(gauss_im), gauss_im, prior_im=gauss_im,
+                             flux=gauss_im.total_flux(), data_term={"vis": 100},
+                             ttype="direct", **{name: 3})
 
 
 class TestMfConfig:
@@ -3362,7 +3357,7 @@ class TestComputeChisqdataTerm:
         return dict(
             maxset=False, debias=False, snrcut=0., weighting='natural',
             systematic_noise=0., systematic_cphase_noise=0., cp_uv_min=0.,
-            order=3, fft_pad_factor=2, conv_func='gaussian', p_rad=2,
+            fft_pad_factor=2, p_rad=2,
         )
 
     @staticmethod
@@ -3435,7 +3430,7 @@ class TestComputeChisqdataTerm:
     def test_parity_direct_pol(self, gauss_im_pol, obs_direct, dtype):
         from ehtim.imaging.pol_imager_utils import polchisqdata
         mask = self._full_mask(gauss_im_pol)
-        kw_fft = dict(fft_pad_factor=2, conv_func='gaussian', p_rad=2)
+        kw_fft = dict(fft_pad_factor=2, p_rad=2)
         legacy = polchisqdata(obs_direct, gauss_im_pol, mask, dtype,
                               ttype='direct', **kw_fft)
         new = compute_chisqdata_term(obs_direct, gauss_im_pol, mask, dtype,
@@ -3446,7 +3441,7 @@ class TestComputeChisqdataTerm:
     def test_parity_nfft_pol(self, gauss_im_pol, obs_nfft, dtype):
         from ehtim.imaging.pol_imager_utils import polchisqdata
         mask = self._full_mask(gauss_im_pol)
-        kw_fft = dict(fft_pad_factor=2, conv_func='gaussian', p_rad=2)
+        kw_fft = dict(fft_pad_factor=2, p_rad=2)
         legacy = polchisqdata(obs_nfft, gauss_im_pol, mask, dtype,
                               ttype='nfft', **kw_fft)
         new = compute_chisqdata_term(obs_nfft, gauss_im_pol, mask, dtype,

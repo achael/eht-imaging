@@ -128,8 +128,8 @@ def _chisqdata_kwargs(ttype):
     """
     kw = dict(systematic_noise=0.0, snrcut=0.0, debias=False, weighting="natural",
               maxset=False, cp_uv_min=False, systematic_cphase_noise=0.0)
-    if ttype in ("fast", "nfft"):
-        kw.update(fft_pad_factor=10, p_rad=12, conv_func="gaussian", order=3)
+    if ttype == "nfft":
+        kw.update(fft_pad_factor=10, p_rad=12)
     return kw
 
 

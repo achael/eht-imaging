@@ -262,23 +262,14 @@ class DataWeighting(NamedTuple):
 
 
 class FourierGridParams(NamedTuple):
-    """Bundle of Fourier-grid parameters used by ttype='fast' and ttype='nfft'.
+    """Fourier-grid settings for ttype='nfft'.
 
-    These configure the gridding kernel + grid padding + interpolation order
-    shared between the FFT and NFFT transform paths. Built once per imager
-    run by Imager._fft_params() and passed into compute_data_tuples.
-
-    Field groups:
-      Grid           : fft_pad_factor
-      Gridding kernel: fft_conv_func, fft_gridder_prad
-      Interpolation  : fft_interp_order
-      NFFT accuracy  : nfft_eps
-      NFFT threading : nfft_nthreads
+    Built once per imager run by Imager._fft_params() and passed into
+    compute_data_tuples. finufft picks its own grid and kernel, so fft_pad_factor
+    and fft_gridder_prad are kept for compatibility and do not change its result.
     """
     fft_pad_factor: float    # zero-padding factor for the Fourier grid (typical: 2)
-    fft_conv_func: str       # gridding convolution kernel ('gaussian', 'pillbox', ...)
     fft_gridder_prad: float  # gridding kernel half-support in pixels
-    fft_interp_order: int    # interpolation order for grid-sample lookups
     nfft_eps: float          # requested NFFT relative accuracy (finufft eps)
     nfft_nthreads: int       # threads finufft may use per transform (0 = its own choice)
 
@@ -1335,9 +1326,7 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
                 systematic_noise=data_weighting.systematic_noise,
                 systematic_cphase_noise=data_weighting.systematic_cphase_noise,
                 cp_uv_min=data_weighting.cp_uv_min,
-                order=fourier_grid.fft_interp_order,
                 fft_pad_factor=fourier_grid.fft_pad_factor,
-                conv_func=fourier_grid.fft_conv_func,
                 p_rad=fourier_grid.fft_gridder_prad,
                 nfft_eps=fourier_grid.nfft_eps,
                 nfft_nthreads=fourier_grid.nfft_nthreads,

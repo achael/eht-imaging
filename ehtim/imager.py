@@ -37,9 +37,7 @@ import ehtim.imaging.pol_imager_utils as polutils
 import ehtim.observing.obs_helpers as obsh
 import ehtim.warnings as ehw
 from ehtim.const_def import (
-    FFT_INTERP_DEFAULT,
     FFT_PAD_DEFAULT,
-    GRIDDER_CONV_FUNC_DEFAULT,
     GRIDDER_P_RAD_DEFAULT,
     NFFT_EPS_DEFAULT,
     NFFT_NTHREADS_DEFAULT,
@@ -205,10 +203,13 @@ class Imager:
         # FFT / Fourier-grid parameters (consumed by the backend via self._fft_params())
         ttype = kwargs.get('ttype', 'nfft')
         obsh.check_ttype(ttype)
+        # These two only configured the removed 'fast' transform
+        for name in ('fft_conv_func', 'fft_interp_order'):
+            if name in kwargs:
+                raise ValueError(f"{name} only applied to ttype='fast', which was removed in "
+                                 "ehtim 2.0")
         self._fft_gridder_prad = kwargs.get('fft_gridder_prad', GRIDDER_P_RAD_DEFAULT)
-        self._fft_conv_func = kwargs.get('fft_conv_func', GRIDDER_CONV_FUNC_DEFAULT)
         self._fft_pad_factor = kwargs.get('fft_pad_factor', FFT_PAD_DEFAULT)
-        self._fft_interp_order = kwargs.get('fft_interp_order', FFT_INTERP_DEFAULT)
         self._nfft_eps = kwargs.get('nfft_eps', NFFT_EPS_DEFAULT)
         self._nfft_nthreads = kwargs.get('nfft_nthreads', NFFT_NTHREADS_DEFAULT)
         self._optimizer = kwargs.get('optimizer', None)
@@ -954,9 +955,7 @@ class Imager:
         """Bundle Fourier-grid params into a FourierGridParams NamedTuple for the backend."""
         return FourierGridParams(
             fft_pad_factor=self._fft_pad_factor,
-            fft_conv_func=self._fft_conv_func,
             fft_gridder_prad=self._fft_gridder_prad,
-            fft_interp_order=self._fft_interp_order,
             nfft_eps=self._nfft_eps,
             nfft_nthreads=self._nfft_nthreads,
         )
