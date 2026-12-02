@@ -1,9 +1,28 @@
-"""Pluggable optimizer dispatch for the imaging objective.
+"""Optimizers for the imaging objective.
 
-`run_optimizer` lets `Imager.make_image` drive any optimizer: one of several scipy
-minimizers (L-BFGS-B by default), an optax optimizer running on-device, or a
-user-supplied callable. It always returns a `scipy.optimize.OptimizeResult`, so
-the caller unpacks `.x`/`.fun` the same way for every backend.
+You pick the optimizer with ``Imager.make_image(optimizer=...)``, usually by name. There are
+three kinds, and they differ in where the optimization loop runs:
+
+- **scipy** (``'lbfgs'``, the default, plus ``'cg'``, ``'newton-cg'`` and ``'tnc'``). The
+  loop runs on the CPU and calls the objective and its gradient at every step.
+- **optax** (``'optax-lbfgs'``, ``'optax-lbfgs-bt'``, ``'adam'``, ``'adamw'``, ``'sgd'``,
+  ``'rmsprop'``). The whole loop is compiled with jax and runs on the GPU, so the image
+  stays on the device until the end. Use one of these to image on several GPUs with
+  ``shard=True``.
+- **your own function**, passed as ``optimizer=my_function``. It runs on the CPU, and ehtim
+  gives it a function that returns the objective and its gradient for a numpy vector. See
+  `CallableBackend` for what it is called with and what it must return.
+
+To add an optimizer under a new name, use `register_optimizer`. For example, the built-in
+``'adam'`` uses a fixed step size of 1e-2; to use adam with another step size on the GPU:
+
+>>> import optax
+>>> from ehtim.imaging.optimizers import OptaxBackend, register_optimizer
+>>> register_optimizer("adam-3e-2", OptaxBackend(optax.adam(3e-2)))
+>>> out = imgr.make_image(optimizer="adam-3e-2")
+
+scipy's BFGS and SLSQP are not offered. Both store dense N x N matrices, which do not fit
+in memory for images of a useful size; ``'lbfgs'`` keeps only a short history instead.
 """
 import warnings
 from functools import partial
@@ -103,7 +122,21 @@ class OptimizerBackend:
 
 
 class ScipyBackend(OptimizerBackend):
-    """A `scipy.optimize.minimize` method, given only the options it reads."""
+    """A `scipy.optimize.minimize` method, which runs on the CPU.
+
+    The method gets only the imager options it reads, so scipy never ignores a stopping
+    rule without saying so.
+
+    Parameters
+    ----------
+    method : str
+        One of 'L-BFGS-B', 'CG', 'Newton-CG' or 'TNC'.
+
+    Raises
+    ------
+    ValueError
+        If `method` is not one of those.
+    """
 
     kind = "scipy"
 
@@ -121,22 +154,73 @@ class ScipyBackend(OptimizerBackend):
 
 
 class OptaxBackend(OptimizerBackend):
-    """An optax optimizer that runs the whole solve on the device."""
+    """An optax optimizer that runs the whole optimization on the GPU.
+
+    The loop is compiled with jax, so the image and the optimizer state stay on the device
+    from the first step to the last. This is the only kind of optimizer that works with
+    ``shard=True``.
+
+    Parameters
+    ----------
+    spec : str or optax.GradientTransformation
+        A built-in name ('optax-lbfgs', 'optax-lbfgs-bt', 'adam', 'adamw', 'sgd',
+        'rmsprop'), or your own optax transformation. Your own transformation is used as
+        given, so the imager's L-BFGS memory and line-search settings do not apply to it.
+
+    Examples
+    --------
+    Register adam with a larger step size, then use it by name:
+
+    >>> import optax
+    >>> register_optimizer("adam-3e-2", OptaxBackend(optax.adam(3e-2)))
+    >>> out = imgr.make_image(optimizer="adam-3e-2")
+    """
 
     kind = "optax"
 
     def __init__(self, spec):
-        self.spec = spec          # a built-in name or a GradientTransformation
+        self.spec = spec
 
     def run(self, build_loss, x0, optdict, callback, device):
-        gt, needs_ls = resolve_optax(self.spec, optdict)
+        gt, needs_ls = _optax_transformation(self.spec, optdict)
         value_and_grad, loss, to_device, aux = build_loss(device)
         return _run_optax(gt, needs_ls, value_and_grad, loss, to_device(x0), optdict,
                           aux=aux)
 
 
 class CallableBackend(OptimizerBackend):
-    """A user-supplied optimizer, called as ``fn(value_and_grad, x0, maxiter=, tol=, callback=)``."""
+    """Your own optimizer, written as a Python function that runs on the CPU.
+
+    ehtim calls it as ``fn(value_and_grad, x0, maxiter=maxiter, tol=tol, callback=callback)``:
+
+    - ``value_and_grad(x)`` takes the solver vector as a numpy array and returns the
+      objective and its gradient. The gradient is None when the imager runs with
+      ``grads=False``.
+    - ``x0`` is the starting vector, ``maxiter`` and ``tol`` are the imager's ``maxit``
+      and ``stop`` settings, and ``callback(x)`` updates the progress display.
+
+    The function runs the loop itself and must return a `scipy.optimize.OptimizeResult`, or
+    any object with the final vector in ``.x``.
+
+    Every objective evaluation passes through the CPU, so this is slower than an optax
+    optimizer on a GPU and does not work with ``shard=True``. To run your own optax
+    optimizer on the GPU, register it with `OptaxBackend` instead.
+
+    Parameters
+    ----------
+    fn : callable
+        The optimizer function described above.
+
+    Examples
+    --------
+    Wrap scipy's conjugate gradient method:
+
+    >>> def my_cg(value_and_grad, x0, *, maxiter, tol, callback=None):
+    ...     return scipy.optimize.minimize(value_and_grad, x0, method="CG", jac=True,
+    ...                                    options={"maxiter": maxiter, "gtol": tol},
+    ...                                    callback=callback)
+    >>> out = imgr.make_image(optimizer=my_cg)
+    """
 
     kind = "callable"
 
@@ -162,14 +246,28 @@ _BACKENDS = {}
 
 
 def register_optimizer(name, backend):
-    """Register `backend` under `name`, so it can be used as ``Imager(optimizer=name)``.
+    """Add an optimizer under a new name, so it can be used as ``make_image(optimizer=name)``.
 
     Parameters
     ----------
     name : str
-        Case-insensitive name.
+        The name to use it by. Names are not case sensitive. Registering a name that is
+        already taken replaces the old optimizer and warns.
     backend : OptimizerBackend
-        The backend that will run it.
+        What runs the optimization: a `ScipyBackend`, an `OptaxBackend`, a
+        `CallableBackend`, or your own subclass of `OptimizerBackend`.
+
+    Raises
+    ------
+    TypeError
+        If `backend` is not an `OptimizerBackend`.
+
+    Examples
+    --------
+    >>> import optax
+    >>> register_optimizer("adam-3e-2", OptaxBackend(optax.adam(3e-2)))
+    >>> register_optimizer("my-cg", CallableBackend(my_cg))
+    >>> out = imgr.make_image(optimizer="adam-3e-2")
     """
     key = name.lower()
     if key in _BACKENDS:
@@ -190,13 +288,22 @@ def resolve_backend(optimizer):
 
     Parameters
     ----------
-    optimizer : None, str, optax.GradientTransformation, or callable
-        None keeps the scipy L-BFGS-B default.
+    optimizer : None, str or callable
+        An optimizer name, or your own function (see `CallableBackend`). None keeps the
+        scipy L-BFGS-B default.
 
     Returns
     -------
     OptimizerBackend
         The backend that runs this optimizer.
+
+    Raises
+    ------
+    ValueError
+        If `optimizer` is a name that is not registered.
+    TypeError
+        If `optimizer` is an optax transformation, which has to be registered under a name
+        first, or anything else that is not a name or a function.
     """
     if optimizer is None:
         return _BACKENDS["scipy"]
@@ -206,9 +313,12 @@ def resolve_backend(optimizer):
         except KeyError:
             raise ValueError(f"unknown optimizer name {optimizer!r}; registered names are "
                              f"{sorted(_BACKENDS)}") from None
-    # an optax GradientTransformation is a NamedTuple exposing init/update
+    # optax transformations are NamedTuples with init and update
     if hasattr(optimizer, "init") and hasattr(optimizer, "update"):
-        return OptaxBackend(optimizer)
+        raise TypeError(
+            "pass optax optimizers by name. To use your own optax transformation, register "
+            "it first, e.g. register_optimizer('my-adam', OptaxBackend(optax.adam(3e-2))), "
+            "then pass optimizer='my-adam'.")
     if callable(optimizer):
         return CallableBackend(optimizer)
     raise TypeError(f"unsupported optimizer {optimizer!r}")
@@ -232,7 +342,7 @@ def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=N
 
     Parameters
     ----------
-    optimizer : None, str, optax.GradientTransformation, or callable
+    optimizer : None, str or callable
         Picks the backend (see `resolve_backend`). None keeps scipy L-BFGS-B.
     build_loss : callable
         Host backends: `() -> (fun, jac)`, where `jac` is a gradient function, True if
@@ -257,26 +367,51 @@ def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=N
     return resolve_backend(optimizer).run(build_loss, x0, optdict, callback, device)
 
 
-
 def resolve_optax(optimizer, optdict):
-    """Return (gradient_transformation, needs_linesearch) for the optax path.
+    """Return the optax transformation for an optax optimizer name.
 
-    A string names a built-in; an optax.GradientTransformation is used as given.
-    L-BFGS honors maxcor (memory) and maxls (line-search steps) from optdict; the
-    first-order builtins use _DEFAULT_LR (pass your own GradientTransformation to
-    control the step size).
+    Parameters
+    ----------
+    optimizer : str
+        A built-in optax name, or a name registered with an `OptaxBackend`.
+    optdict : dict
+        The built-in L-BFGS optimizers read 'maxcor' (how many past steps they remember)
+        and 'maxls' (the most line-search steps per iteration).
 
-    `needs_linesearch` tells the step function below whether this optimizer wants
-    the current value and a way to re-evaluate the loss, which line searches do
-    and plain first-order rules do not.
+    Returns
+    -------
+    gt : optax.GradientTransformation
+        The update rule.
+    needs_linesearch : bool
+        True if each update also needs the current value and a way to re-evaluate the
+        loss, as line searches do.
+
+    Raises
+    ------
+    ValueError
+        If `optimizer` is not the name of an optax optimizer.
+    """
+    backend = _BACKENDS.get(optimizer.lower()) if isinstance(optimizer, str) else None
+    if not isinstance(backend, OptaxBackend):
+        optax_names = sorted(k for k, b in _BACKENDS.items() if isinstance(b, OptaxBackend))
+        raise ValueError(
+            f"unknown optax optimizer {optimizer!r}; expected one of {optax_names}, or a "
+            f"name registered with OptaxBackend.")
+    return _optax_transformation(backend.spec, optdict)
+
+
+def _optax_transformation(spec, optdict):
+    """Build the transformation for an `OptaxBackend` spec; see `resolve_optax`.
+
+    A built-in name is built here, with the L-BFGS settings from `optdict` and step size
+    `_DEFAULT_LR` for the first-order rules. A transformation is returned as given.
     """
     import optax
 
-    if not isinstance(optimizer, str):
-        needs_ls = isinstance(optimizer, optax.GradientTransformationExtraArgs)
-        return optimizer, needs_ls
+    if not isinstance(spec, str):
+        return spec, isinstance(spec, optax.GradientTransformationExtraArgs)
 
-    name = optimizer.lower()
+    name = spec.lower()
     if name == "optax-lbfgs":
         linesearch = optax.scale_by_zoom_linesearch(
             max_linesearch_steps=int(optdict["maxls"]))
@@ -292,9 +427,9 @@ def resolve_optax(optimizer, optdict):
     builders = {"adam": optax.adam, "adamw": optax.adamw,
                 "sgd": optax.sgd, "rmsprop": optax.rmsprop}
     if name not in builders:
-        raise ValueError(
-            f"unknown optax optimizer {optimizer!r}; expected one of "
-            f"{sorted(_OPTAX_NAMES)}, or pass an optax GradientTransformation.")
+        raise ValueError(f"unknown built-in optax optimizer {spec!r}; expected one of "
+                         f"{sorted(_OPTAX_NAMES)}, or give OptaxBackend the transformation "
+                         f"itself.")
     return builders[name](_DEFAULT_LR), False
 
 

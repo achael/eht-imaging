@@ -453,6 +453,12 @@ class Imager:
                    of the numpy analytic gradient; the objective is identical
                jax_device: jax device for the objective when use_jax=True; None uses the
                    jax default. e.g. jax.devices('gpu')[0] or jax.devices('cpu')[0]
+               optimizer (str or function): optimizer name. The default 'lbfgs' is scipy's
+                   L-BFGS-B on the CPU; 'cg', 'newton-cg' and 'tnc' are the other scipy
+                   choices. 'optax-lbfgs', 'optax-lbfgs-bt', 'adam', 'adamw', 'sgd' and
+                   'rmsprop' run the whole optimization on the GPU and are needed for
+                   shard=True. Your own optimizer can be a Python function or a name added
+                   with register_optimizer; see ehtim.imaging.optimizers.
 
                show_updates (bool): whether or not to show imager progress
                update_interval (int): step interval for plotting if show_updates=True

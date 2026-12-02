@@ -2,9 +2,8 @@
 
 Covers: classify_optimizer routing; the scipy default is unchanged (the dispatcher's
 scipy path reproduces a direct scipy.optimize.minimize call bit-for-bit); the on-device
-value_and_grad matches the host make_objective_jax; optax-lbfgs and a custom optax
-GradientTransformation recover the source; and a user callable plugs in via the escape
-hatch. optax-running tests are marked slow.
+value_and_grad matches the host make_objective_jax; optax-lbfgs and a registered custom
+optax optimizer recover the source; and a user callable plugs in via the escape hatch. optax-running tests are marked slow.
 """
 import warnings
 
@@ -53,6 +52,22 @@ def make_opt_imager(obs_direct, gauss_im, flat_prior):
     return build
 
 
+@pytest.fixture
+def register_for_test():
+    """Register optimizers for one test and remove them afterwards."""
+    from ehtim.imaging.optimizers import _BACKENDS, register_optimizer
+    added = []
+
+    def register(name, backend):
+        register_optimizer(name, backend)
+        added.append(name.lower())
+        return name
+
+    yield register
+    for name in added:
+        _BACKENDS.pop(name, None)
+
+
 def _perturbed_x0(imgr):
     rng = np.random.default_rng(RNG_SEED)
     base = np.asarray(imgr._init_vec, dtype=np.float64)
@@ -74,7 +89,6 @@ def test_classify_optimizer():
     assert classify_optimizer("scipy-lbfgs") == "scipy"
     assert classify_optimizer("adam") == "optax"
     assert classify_optimizer("optax-lbfgs") == "optax"
-    assert classify_optimizer(optax.adam(1e-2)) == "optax"
     assert classify_optimizer(lambda *a, **k: None) == "callable"
     with pytest.raises(ValueError):
         classify_optimizer("not-an-optimizer")
@@ -314,16 +328,16 @@ def test_the_other_methods_reduce_the_objective(make_opt_imager, name):
 @pytest.mark.jax
 @pytest.mark.parametrize("name", ["adam", "adamw", "sgd", "rmsprop", "optax-lbfgs",
                                   "optax-lbfgs-bt"])
-def test_each_optax_name_reaches_resolve_optax_with_its_own_spec(monkeypatch, name):
-    # Each optax name must reach resolve_optax unchanged
+def test_each_optax_name_builds_its_own_transformation(monkeypatch, name):
+    # Each optax name must reach the transformation builder unchanged
     import ehtim.imaging.optimizers as opt_mod
     seen = {}
 
-    def spy(optimizer, optdict):
-        seen["spec"] = optimizer
+    def spy(spec, optdict):
+        seen["spec"] = spec
         return object(), False
 
-    monkeypatch.setattr(opt_mod, "resolve_optax", spy)
+    monkeypatch.setattr(opt_mod, "_optax_transformation", spy)
     monkeypatch.setattr(opt_mod, "_run_optax",
                         lambda *a, **k: scipy.optimize.OptimizeResult(x=a[4], fun=0.0))
     optdict = {"maxiter": 1, "ftol": 1e-6, "gtol": 1e-6, "maxcor": NHIST, "maxls": MAXLS}
@@ -338,6 +352,25 @@ def test_resolve_optax_names_the_valid_optimizers():
     from ehtim.imaging.optimizers import resolve_optax
     with pytest.raises(ValueError, match="unknown optax optimizer"):
         resolve_optax("lbfgs", {"maxcor": 50, "maxls": 40})
+
+
+@pytest.mark.jax
+def test_resolve_optax_finds_a_registered_name(register_for_test):
+    # run_survey_gpu takes optimizer names, so a registered optax optimizer must resolve too
+    from ehtim.imaging.optimizers import OptaxBackend, resolve_optax
+    gt = optax.adam(3e-2)
+    register_for_test("test-adam", OptaxBackend(gt))
+    got, _ = resolve_optax("TEST-ADAM", {"maxcor": 50, "maxls": 40})
+    assert got is gt
+    with pytest.raises(ValueError, match="unknown optax optimizer"):
+        resolve_optax(gt, {"maxcor": 50, "maxls": 40})
+
+
+@pytest.mark.jax
+def test_an_optax_transformation_has_to_be_registered_by_name():
+    # optimizer= takes names, like scipy's methods; the error says how to register one
+    with pytest.raises(TypeError, match="register_optimizer"):
+        classify_optimizer(optax.adam(1e-2))
 
 
 @pytest.mark.slow
@@ -373,10 +406,12 @@ def test_optax_lbfgs_recovers(make_opt_imager, gauss_im, recovery_floors):
 
 @pytest.mark.slow
 @pytest.mark.jax
-def test_custom_gradient_transformation_recovers(make_opt_imager, gauss_im, recovery_floors):
-    # any optax GradientTransformation works through the optax path; adam is first-order, so
-    # it gets a lower floor
-    out = make_opt_imager().make_image(optimizer=optax.adam(3e-2), show_updates=False)
+def test_registered_optax_optimizer_recovers(make_opt_imager, gauss_im, recovery_floors,
+                                             register_for_test):
+    # a custom optax optimizer, used by name; adam is first-order, so it gets a lower floor
+    from ehtim.imaging.optimizers import OptaxBackend
+    name = register_for_test("test-adam-3e-2", OptaxBackend(optax.adam(3e-2)))
+    out = make_opt_imager().make_image(optimizer=name, show_updates=False)
     assert _nxcorr(out.imvec, gauss_im.imvec) > recovery_floors.first_order
 
 
@@ -465,9 +500,11 @@ def test_maxiter_truncation_is_not_reported_as_success():
 
 
 @pytest.mark.jax
-def test_converged_run_reports_success():
+def test_converged_run_reports_success(register_for_test):
     # SGD with lr=0.5 reaches the optimum in one step, so the run counts as converged
-    res = run_optimizer(optax.sgd(0.5), _toy_builder(_quadratic()),
+    from ehtim.imaging.optimizers import OptaxBackend
+    sgd = register_for_test("test-sgd-0.5", OptaxBackend(optax.sgd(0.5)))
+    res = run_optimizer(sgd, _toy_builder(_quadratic()),
                         x0=np.array([0.0, 0.0]), optdict=OPTDICT)
     assert res.success is True
     assert res.status == 0
@@ -475,7 +512,7 @@ def test_converged_run_reports_success():
 
 
 @pytest.mark.jax
-def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
+def test_gradient_stop_before_the_last_step_is_reported_as_convergence(register_for_test):
     # Momentum can pass the gradient test and then step away from the optimum; the run
     # still stopped on gtol
     import jax.numpy as jnp
@@ -483,9 +520,11 @@ def test_gradient_stop_before_the_last_step_is_reported_as_convergence():
     def loss(x):
         return jnp.sum(jnp.array([1.0, 25.0]) * (x - 3.0) ** 2)
 
+    from ehtim.imaging.optimizers import OptaxBackend
+    momentum = register_for_test("test-momentum",
+                                 OptaxBackend(optax.sgd(0.01, momentum=0.9)))
     optdict = {**OPTDICT, "maxiter": 5000, "gtol": 1e-4}
-    res = run_optimizer(optax.sgd(0.01, momentum=0.9), _toy_builder(loss), x0=np.zeros(2),
-                        optdict=optdict)
+    res = run_optimizer(momentum, _toy_builder(loss), x0=np.zeros(2), optdict=optdict)
     assert res.nit < optdict["maxiter"]
     assert res.success is True
     assert res.status == 0

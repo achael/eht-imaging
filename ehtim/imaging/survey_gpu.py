@@ -114,7 +114,7 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     maxit : int, optional
         Fixed optax iterations per reconstruction (default imgr.maxit_next).
     x0, optimizer, device
-        Shared start vector, optax optimizer name/GradientTransformation, jax device.
+        Shared start vector, optax optimizer name (built in or registered), jax device.
 
     Returns
     -------
