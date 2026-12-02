@@ -4,6 +4,7 @@ Covers all seven public functions: make_uvpoints, sample_vis, make_jones,
 make_jones_inverse, add_jones_and_noise, apply_jones_inverse, add_noise.
 """
 import os
+import warnings
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ import ehtim as eh
 import ehtim.const_def as ehc
 from ehtim.observing import obs_helpers as obsh
 from ehtim.observing import obs_simulate as os_sim
+from ehtim.warnings import SefdSigmaWarning
 
 ARRAY_PATH = os.path.join(os.path.dirname(__file__), "..", "arrays", "EHT2017.txt")
 
@@ -59,6 +61,15 @@ def asymmetric_image_pol(asymmetric_image):
     im.add_qu(0.10 * im.imarr(), 0.05 * im.imarr())
     im.add_v(0.02 * im.imarr())
     return im
+
+
+def _with_sefd(obj, field, value, row=0):
+    """Copy of an Array or Obsdata with one station's SEFD field set to value."""
+    out = obj.copy()
+    tarr = np.asarray(obj.tarr).copy()
+    tarr[row][field] = value
+    out.tarr = tarr
+    return out
 
 
 def _observe(im, array, ttype="direct"):
@@ -237,15 +248,11 @@ class TestMakeUvpoints:
             os_sim.make_uvpoints(single, 17.761, -29.0, 230e9, BW,
                                  TINT, TADV, TSTART, TSTOP)
 
-    def test_warns_on_nonpositive_sefd(self, array, capsys):
-        bad = array.copy()
-        tarr = np.asarray(array.tarr).copy()
-        tarr[0]["sefdr"] = 0.0
-        bad.tarr = tarr
-        os_sim.make_uvpoints(bad, 17.761, -29.0, 230e9, BW,
-                             TINT, TADV, TSTART, TSTOP)
-        captured = capsys.readouterr()
-        assert "SEFDs are <= 0" in captured.out
+    def test_warns_on_nonpositive_sefd(self, array):
+        bad = _with_sefd(array, "sefdr", 0.0)
+        with pytest.warns(SefdSigmaWarning, match="make_uvpoints.*wrong"):
+            os_sim.make_uvpoints(bad, 17.761, -29.0, 230e9, BW,
+                                 TINT, TADV, TSTART, TSTOP)
 
 
 # ---------------------------------------------------------------------------
@@ -924,3 +931,128 @@ def test_warn_fast_ttype_deprecated_imaging_helper():
     """The imaging helper additionally notes that gradients are inaccurate."""
     with pytest.warns(DeprecationWarning, match=r"gradients are inaccurate"):
         obsh.warn_fast_ttype_deprecated_imaging()
+
+
+# ---------------------------------------------------------------------------
+# SEFD <= 0: the default behaviour is kept, but always warned about
+# ---------------------------------------------------------------------------
+
+
+def _sefd_warnings(func, *args, **kwargs):
+    """Call func and return the SefdSigmaWarning messages it raised."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        out = func(*args, **kwargs)
+    return out, [str(w.message) for w in caught
+                 if issubclass(w.category, SefdSigmaWarning)]
+
+
+def _scaled_sigmas(obs, factor):
+    """Copy of obs with every sigma multiplied by factor, like a template's own sigmas."""
+    out = obs.copy()
+    for k in range(1, 5):
+        out.data[out.poldict[f"sigma{k}"]] = out.data[out.poldict[f"sigma{k}"]] * factor
+    return out
+
+
+class TestSefdSigmaWarnings:
+
+    @pytest.mark.parametrize("value", [0.0, -100.0])
+    def test_make_uvpoints_warns_once_naming_the_site(self, array, value):
+        bad = _with_sefd(array, "sefdl", value)
+        site = str(bad.tarr[0]["site"])
+        out, messages = _sefd_warnings(
+            os_sim.make_uvpoints, bad, 17.761, -29.0, 230e9, BW,
+            TINT, TADV, TSTART, TSTOP, polrep="circ")
+        assert len(messages) == 1
+        assert site in messages[0]
+        # unchanged behaviour: the bad SEFD still goes into the sigmas
+        rows = (out["t1"] == site) | (out["t2"] == site)
+        ll = out["llsigma"][rows]
+        if value == 0.0:
+            np.testing.assert_array_equal(ll, 0.0)
+        else:
+            assert np.all(np.isnan(ll))
+
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
+                                      os_sim.add_noise])
+    def test_sefd_workaround_keeps_data_sigmas_silently(self, obs, func):
+        """SEFDs <= 0 is how to keep a template's sigmas, so it does not warn."""
+        obs_bad = _scaled_sigmas(_with_sefd(obs, "sefdr", -1.0), 3.0)
+        kwargs = {} if func is os_sim.apply_jones_inverse else {"add_th_noise": False, "seed": 42}
+        out, messages = _sefd_warnings(func, obs_bad, verbose=False, **kwargs)
+        assert messages == []
+        np.testing.assert_allclose(out["sigma"], obs_bad.data["sigma"])
+
+    def test_add_noise_sefdl_is_not_caught_by_the_fallback(self, obs):
+        """add_noise checks only sefdr: a bad sefdl is still used, and now warned about."""
+        obs_bad = _with_sefd(obs.switch_polrep("circ"), "sefdl", 0.0)
+        site = str(obs_bad.tarr[0]["site"])
+        out, messages = _sefd_warnings(os_sim.add_noise, obs_bad, add_th_noise=False,
+                                       verbose=False, seed=42)
+        assert len(messages) == 1
+        assert "only sefdr is checked" in messages[0] and site in messages[0]
+        rows = (out["t1"] == site) | (out["t2"] == site)
+        np.testing.assert_array_equal(out["llsigma"][rows], 0.0)
+
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
+                                      os_sim.add_noise])
+    def test_silent_with_positive_sefds(self, obs, func):
+        kwargs = {} if func is os_sim.apply_jones_inverse else {"add_th_noise": False, "seed": 42}
+        _, messages = _sefd_warnings(func, obs, verbose=False, **kwargs)
+        assert messages == []
+
+
+class TestSigmasReplacedBySefds:
+    """With every SEFD > 0, sigmas already in the data are silently recomputed. Warn."""
+
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
+                                      os_sim.add_noise])
+    def test_warns_when_data_sigmas_differ(self, obs, func):
+        template = _scaled_sigmas(obs, 3.0)
+        kwargs = {} if func is os_sim.apply_jones_inverse else {"add_th_noise": False, "seed": 42}
+        out, messages = _sefd_warnings(func, template, verbose=False, **kwargs)
+        assert len(messages) == 1
+        assert func.__name__ in messages[0]
+        assert f"on {len(obs.data)} of {len(obs.data)} rows" in messages[0]
+        assert "new/old there = 0.333" in messages[0]
+        assert "set them <= 0" in messages[0]
+        # unchanged behaviour: the sigmas are still recomputed from the SEFDs
+        np.testing.assert_allclose(out["sigma"], obs.data["sigma"])
+
+    def test_silent_when_data_has_no_sigmas(self, obs):
+        _, messages = _sefd_warnings(os_sim.add_noise, _scaled_sigmas(obs, 0.0),
+                                     add_th_noise=False, verbose=False, seed=42)
+        assert messages == []
+
+    @pytest.mark.parametrize("jones", [False, True])
+    def test_observe_same_template_sigmas(self, asymmetric_image, obs, jones):
+        """The case that prompted this: a template's sigmas replaced in observe_same."""
+        template = _scaled_sigmas(obs, 3.0)
+        _, messages = _sefd_warnings(asymmetric_image.observe_same, template, ttype="direct",
+                                     jones=jones, inv_jones=jones, add_th_noise=False,
+                                     seed=42, verbose=False)
+        assert len(messages) == 1
+        assert "replaced the sigmas in the data" in messages[0]
+
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
+                                      os_sim.add_noise])
+    def test_silent_after_switching_to_circ(self, asymmetric_image_pol, asymmetric_array, func):
+        """Stokes -> circ sigma conversion is lossy (RR and LL get the same sigma), so
+        compare the Stokes combinations: same SEFDs must stay silent."""
+        obs_circ = _observe(asymmetric_image_pol, asymmetric_array).switch_polrep("circ")
+        kwargs = {} if func is os_sim.apply_jones_inverse else {"add_th_noise": False, "seed": 42}
+        _, messages = _sefd_warnings(func, obs_circ, verbose=False, **kwargs)
+        assert messages == []
+
+    @pytest.mark.parametrize("polrep", ["stokes", "circ"])
+    @pytest.mark.parametrize("kwargs", [{}, {"jones": True, "inv_jones": True},
+                                        {"jones": True, "inv_jones": True, "ampcal": False,
+                                         "opacitycal": False, "phasecal": False}])
+    def test_observe_is_silent(self, asymmetric_image_pol, asymmetric_array, polrep, kwargs):
+        """Sigmas from make_uvpoints already come from the same SEFDs: no false alarm,
+        including on an array with sefdr != sefdl."""
+        _, messages = _sefd_warnings(asymmetric_image_pol.observe, asymmetric_array,
+                                     TINT, TADV, TSTART, TSTOP, BW, ttype="direct",
+                                     polrep_obs=polrep, seed=3, **kwargs)
+        assert messages == []

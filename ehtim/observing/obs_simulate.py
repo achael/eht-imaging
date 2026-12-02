@@ -23,14 +23,61 @@
 
 import copy
 import time as ttime
+import warnings
 
 import numpy as np
 import scipy.ndimage as nd
 from scipy.interpolate import interp1d
 
 import ehtim.const_def as ehc
+import ehtim.warnings as ehw
 
 from . import obs_helpers as obsh
+
+
+def _warn_nonpositive_sefds(tarr, func, consequence, fields=('sefdr', 'sefdl')):
+    """Warn with the names of the stations whose SEFD in any of fields is <= 0.
+
+    Returns True if it warned.
+    """
+    bad = np.zeros(len(tarr), dtype=bool)
+    for f in fields:
+        bad |= tarr[f] <= 0
+    if np.any(bad):
+        warnings.warn(f"{func}: SEFDs are <= 0 at {', '.join(tarr['site'][bad])}; "
+                      f"{consequence}", ehw.SefdSigmaWarning, stacklevel=3)
+    return bool(np.any(bad))
+
+
+def _warn_if_sigmas_replaced(obs, func, sig_rr, sig_ll, sig_rl, sig_lr):
+    """Warn when SEFD-derived sigmas replace different sigmas already in obs.data.
+
+    Compares the Stokes combinations 0.5*sqrt(rr^2 + ll^2) and 0.5*sqrt(rl^2 + lr^2),
+    which survive ehtim's stokes <-> circ sigma conversions unchanged.
+    """
+    d = obs.data
+    if obs.polrep == 'stokes':
+        old_iv, old_qu = d['sigma'], d['qsigma']
+    elif obs.polrep == 'circ':
+        old_iv = 0.5 * np.sqrt(d['rrsigma']**2 + d['llsigma']**2)
+        old_qu = 0.5 * np.sqrt(d['rlsigma']**2 + d['lrsigma']**2)
+    else:
+        return
+    new_iv = 0.5 * np.sqrt(sig_rr**2 + sig_ll**2)
+    new_qu = 0.5 * np.sqrt(sig_rl**2 + sig_lr**2)
+    ok = (old_iv > 0) & (old_qu > 0)
+    changed = ok & ~(np.isclose(new_iv, old_iv, rtol=1e-6, atol=0)
+                     & np.isclose(new_qu, old_qu, rtol=1e-6, atol=0))
+    if not np.any(changed):
+        return
+    ratio = np.median(new_iv[changed] / old_iv[changed])
+    warnings.warn(
+        f"{func}: replaced the sigmas in the data with sigmas recomputed from the SEFDs "
+        f"in obs.tarr; they differ on {np.sum(changed)} of {len(d)} rows (median new/old "
+        f"there = {ratio:.3g}). Check that the SEFDs are not placeholder values, or set "
+        "them <= 0 to keep the data sigmas.",
+        ehw.SefdSigmaWarning, stacklevel=3)
+
 
 ##################################################################################################
 # Generate U-V Points
@@ -89,6 +136,12 @@ def make_uvpoints(array, ra, dec, rf, bw, tint, tadv, tstart, tstop,
     outlist = []
     blpairs = []
 
+    if np.any(array.tarr['sefdr'] <= 0) or np.any(array.tarr['sefdl'] <= 0):
+        _warn_nonpositive_sefds(
+            array.tarr, 'make_uvpoints',
+            "the sigmas are still computed from them and are wrong "
+            "(0, NaN, or a plausible-looking wrong value).")
+
     for i1 in range(len(array.tarr)):
         for i2 in range(len(array.tarr)):
             if (i1 != i2 and
@@ -119,9 +172,6 @@ def make_uvpoints(array, ra, dec, rf, bw, tint, tadv, tstart, tstop,
                     tau2 = 0.
 
                 # Noise on the correlations
-                if np.any(array.tarr['sefdr'] <= 0) or np.any(array.tarr['sefdl'] <= 0):
-                    print("Warning!: in make_uvpoints, some SEFDs are <= 0!")
-
                 sig_rr = obsh.blnoise(array.tarr[i1]['sefdr'], array.tarr[i2]['sefdr'], tint, bw)
                 sig_ll = obsh.blnoise(array.tarr[i1]['sefdl'], array.tarr[i2]['sefdl'], tint, bw)
                 sig_rl = obsh.blnoise(array.tarr[i1]['sefdr'], array.tarr[i2]['sefdl'], tint, bw)
@@ -1000,6 +1050,7 @@ def add_jones_and_noise(obs, add_th_noise=True,
                                            obs.tarr[obs.tkey[t2[i]]]['sefdr'],
                                            tints[i], obs.bw)
                               for i in range(len(lr))), float)
+        _warn_if_sigmas_replaced(obs, 'add_jones_and_noise', sig_rr, sig_ll, sig_rl, sig_lr)
 
     if verbose and not opacitycal:
         print("   Applying opacity attenuation: opacitycal-->False")
@@ -1092,7 +1143,7 @@ def apply_jones_inverse(obs, opacitycal=True, dcal=True, frcal=True, verbose=Tru
     # Recompute the noise std. deviations from the SEFDs
     if np.any(obs.tarr['sefdr'] <= 0) or np.any(obs.tarr['sefdl'] <= 0):
         if verbose:
-            print("Warning!: in add_jones_and_noise, some SEFDs are <= 0!")
+            print("Warning!: in apply_jones_inverse, some SEFDs are <= 0!")
             print("resorting to data point sigmas, which may add too much systematic noise!")
         sig_rr = obsdata['rrsigma']
         sig_ll = obsdata['llsigma']
@@ -1116,6 +1167,7 @@ def apply_jones_inverse(obs, opacitycal=True, dcal=True, frcal=True, verbose=Tru
                                            obs.tarr[obs.tkey[t2[i]]]['sefdr'],
                                            tints[i], obs.bw)
                               for i in range(len(lr))), float)
+        _warn_if_sigmas_replaced(obs, 'apply_jones_inverse', sig_rr, sig_ll, sig_rl, sig_lr)
 
     if not opacitycal:
         if verbose:
@@ -1276,6 +1328,12 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
         sigma_perf3 = obsdata[obs.poldict['sigma3']]
         sigma_perf4 = obsdata[obs.poldict['sigma4']]
     else:
+        # Only sefdr is checked above, so a bad sefdl reaches blnoise
+        bad_sefdl = _warn_nonpositive_sefds(
+            obs.tarr, 'add_noise',
+            "only sefdr is checked, so the sigmas are still computed from them and are "
+            "wrong (0, NaN, or a plausible-looking wrong value).",
+            fields=('sefdl',))
         sig_rr = np.fromiter((obsh.blnoise(obs.tarr[obs.tkey[sites[i][0]]]['sefdr'],
                                            obs.tarr[obs.tkey[sites[i][1]]]['sefdr'], tint[i], bw)
                               for i in range(len(tint))), float)
@@ -1288,6 +1346,8 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
         sig_lr = np.fromiter((obsh.blnoise(obs.tarr[obs.tkey[sites[i][0]]]['sefdl'],
                                            obs.tarr[obs.tkey[sites[i][1]]]['sefdr'], tint[i], bw)
                               for i in range(len(tint))), float)
+        if not bad_sefdl:
+            _warn_if_sigmas_replaced(obs, 'add_noise', sig_rr, sig_ll, sig_rl, sig_lr)
         if obs.polrep == 'stokes':
             sig_iv = 0.5*np.sqrt(sig_rr**2 + sig_ll**2)
             sig_qu = 0.5*np.sqrt(sig_rl**2 + sig_lr**2)
