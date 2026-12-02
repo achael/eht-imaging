@@ -16,9 +16,7 @@ import ehtim as eh
 from ehtim.imager import MAXLS, NHIST
 from ehtim.imaging.imager_backend import make_objective_jax, make_value_and_grad_jax
 from ehtim.imaging.optimizers import (
-    _METHOD_OPTS as _METHOD_OPTS_KEYS,
-)
-from ehtim.imaging.optimizers import (
+    _SCIPY_METHOD_OPTS,
     classify_optimizer,
     run_optimizer,
 )
@@ -260,20 +258,19 @@ def _toy_quadratic_grad(x):
     return 2.0 * (np.asarray(x) - 1.0)
 
 
-@pytest.mark.parametrize("method", sorted(_METHOD_OPTS_KEYS))
+@pytest.mark.parametrize("method", sorted(_SCIPY_METHOD_OPTS))
 def test_every_omitted_option_really_is_unknown_to_the_method(method):
     # The table must not drop an option that scipy does read for that method
-    from ehtim.imaging.optimizers import _METHOD_OPTS
     optdict = {"maxiter": 2, "ftol": 1e-6, "gtol": 1e-6, "maxcor": NHIST, "maxls": MAXLS}
     for key, value in optdict.items():
-        if key in _METHOD_OPTS[method] or key in {"maxfun", "xtol"}:
+        if key in _SCIPY_METHOD_OPTS[method] or key in {"maxfun", "xtol"}:
             continue
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             scipy.optimize.minimize(_toy_quadratic, np.ones(4), method=method,
                                     jac=_toy_quadratic_grad, options={key: value})
         assert any("Unknown solver options" in str(w.message) for w in caught), \
-            f"{method} reads {key!r}, but _METHOD_OPTS drops it"
+            f"{method} reads {key!r}, but _SCIPY_METHOD_OPTS drops it"
 
 
 def test_tnc_gets_an_evaluation_cap_and_newton_cg_a_tolerance():

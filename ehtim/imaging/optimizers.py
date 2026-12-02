@@ -1,8 +1,8 @@
 """Pluggable optimizer dispatch for the imaging objective.
 
-`run_optimizer` lets `Imager.make_image` drive any optimizer through one seam:
-one of several scipy minimizers (L-BFGS-B by default), an optax optimizer running on-device,
-or a user-supplied callable. It always returns a `scipy.optimize.OptimizeResult`, so
+`run_optimizer` lets `Imager.make_image` drive any optimizer: one of several scipy
+minimizers (L-BFGS-B by default), an optax optimizer running on-device, or a
+user-supplied callable. It always returns a `scipy.optimize.OptimizeResult`, so
 the caller unpacks `.x`/`.fun` the same way for every backend.
 """
 import warnings
@@ -25,7 +25,7 @@ _SCIPY_METHODS = {
 
 # Options each scipy method reads. scipy warns about any other option and ignores it, so each
 # method gets only its own (`_scipy_options` renames the TNC and Newton-CG ones).
-_METHOD_OPTS = {
+_SCIPY_METHOD_OPTS = {
     "L-BFGS-B": {"maxiter", "ftol", "gtol", "maxcor", "maxls"},
     "BFGS": {"maxiter", "gtol"},
     "CG": {"maxiter", "gtol"},
@@ -38,6 +38,9 @@ _METHOD_OPTS = {
 # so warn once the matrix alone passes 1 GiB
 _BFGS_DENSE_WARN_BYTES = 1 << 30
 _BFGS_PEAK_FACTOR = 5
+
+_DEFAULT_LR = 1e-2  # step size for the first-order optax builtins (adam/sgd/...)
+_FTOL_STEPS = 10  # consecutive steps below ftol needed to stop on the ftol test
 
 
 def _scipy_options(method, optdict):
@@ -55,7 +58,7 @@ def _scipy_options(method, optdict):
     dict
         Options for this method.
     """
-    opts = {k: v for k, v in optdict.items() if k in _METHOD_OPTS[method]}
+    opts = {k: v for k, v in optdict.items() if k in _SCIPY_METHOD_OPTS[method]}
     if method == "TNC" and "maxiter" in optdict:
         opts["maxfun"] = optdict["maxiter"]     # TNC caps evaluations, not iterations
     if method == "Newton-CG" and "ftol" in optdict:
@@ -134,9 +137,9 @@ class ScipyBackend(OptimizerBackend):
     kind = "scipy"
 
     def __init__(self, method):
-        if method not in _METHOD_OPTS:
+        if method not in _SCIPY_METHOD_OPTS:
             raise ValueError(f"scipy method {method!r} is not supported; supported methods "
-                             f"are {sorted(_METHOD_OPTS)}")
+                             f"are {sorted(_SCIPY_METHOD_OPTS)}")
         self.method = method
 
     def run(self, build_loss, x0, optdict, callback, device):
@@ -283,9 +286,6 @@ def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=N
     """
     return resolve_backend(optimizer).run(build_loss, x0, optdict, callback, device)
 
-
-_DEFAULT_LR = 1e-2  # step size for the first-order optax builtins (adam/sgd/...)
-_FTOL_STEPS = 10  # consecutive steps below ftol needed to stop on the ftol test
 
 
 def resolve_optax(optimizer, optdict):
