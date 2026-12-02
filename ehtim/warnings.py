@@ -56,3 +56,16 @@ class MixedPolUnpackNaNWarning(UserWarning):
     The warning reports, per field, how many rows were NaN-filled. It is
     deliberately verbose; suppress with the standard machinery if needed.
     """
+
+
+class ShardedLineSearchWarning(UserWarning):
+    """Emitted when a sharded nfft run uses the zoom line search (optimizer='optax-lbfgs').
+
+    Creating cuFFT plans can hang inside the CUDA driver on some GPUs, and each sharded nfft
+    evaluation creates plans. The zoom line search evaluates the objective more often than
+    backtracking (optimizer='optax-lbfgs-bt'), so it is more likely to hang. Suppressible:
+
+        warnings.filterwarnings(
+            'ignore', category=ehtim.warnings.ShardedLineSearchWarning
+        )
+    """

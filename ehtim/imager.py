@@ -34,6 +34,7 @@ import ehtim.image
 import ehtim.imaging.imager_utils as imutils
 import ehtim.imaging.pol_imager_utils as polutils
 import ehtim.observing.obs_helpers as obsh
+import ehtim.warnings as ehw
 from ehtim.const_def import (
     FFT_INTERP_DEFAULT,
     FFT_PAD_DEFAULT,
@@ -461,7 +462,8 @@ class Imager:
                    optimizer(value_and_grad, x0, maxiter=, tol=, callback=) and must
                    return a scipy OptimizeResult-like object with .x and .fun
                shard (bool): split the data term across several GPUs. Requires an optax
-                   optimizer; see ehtim.imaging.sharding for what each axis supports
+                   optimizer; 'optax-lbfgs-bt' is recommended. See ehtim.imaging.sharding
+                   for what each axis supports
                mesh: jax device mesh for shard=True; None builds one over all local GPUs
                shard_axis (str): 'baseline' (default, split visibilities) or 'frequency'
                    (split channels; multifrequency vis/amp terms only)
@@ -534,7 +536,16 @@ class Imager:
         if shard and (optimizer is None or classify_optimizer(optimizer) != 'optax'):
             raise ValueError(
                 "shard=True runs the sharded objective on-device, which needs an optax "
-                "optimizer; pass optimizer='optax-lbfgs' (or another optax optimizer).")
+                "optimizer; pass optimizer='optax-lbfgs-bt' (or another optax optimizer).")
+        # Sharded nfft runs can hang while creating cuFFT plans, and the zoom line search makes
+        # more objective evaluations than backtracking
+        if (shard and self._config.ttype == 'nfft' and isinstance(optimizer, str)
+                and optimizer.lower() == 'optax-lbfgs'):
+            warnings.warn(
+                "shard=True with ttype='nfft' can hang in the CUDA driver while creating cuFFT "
+                "plans, and optimizer='optax-lbfgs' makes this more likely; use "
+                "optimizer='optax-lbfgs-bt' instead.",
+                ehw.ShardedLineSearchWarning, stacklevel=2)
         # (the optax path builds the jax objective itself in build_vg_ondevice below, so the
         #  user's use_jax flag is irrelevant there and is left untouched.)
 
