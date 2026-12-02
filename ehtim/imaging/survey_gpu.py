@@ -93,8 +93,8 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
 
 
 def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=None,
-                   sys_noise=None, maxit=None, x0=None, optimizer="optax-lbfgs-bt",
-                   device=None, maxcor_lbfgs=NHIST):
+                   sys_noise=None, maxit=None, maxcor_lbfgs=NHIST, x0=None,
+                   optimizer="optax-lbfgs-bt", device=None):
     """Reconstruct a hyperparameter grid, vmapping the scalar axes on device.
 
     Single observation only, and jax-supported transforms and data terms only: raises
@@ -115,13 +115,13 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
         Fractional systematic noise levels (e.g. 0.02); an outer loop re-deriving sigmas per value.
     maxit : int, optional
         Fixed optax iterations per reconstruction (default imgr.maxit_next).
-    x0, optimizer, device
-        Shared start vector, optax optimizer name/GradientTransformation, jax device.
     maxcor_lbfgs : int, optional
         L-BFGS history length (default `NHIST`). The optimizer state holds 2*maxcor_lbfgs+3
         image-sized vectors per grid point, so lower it if a large grid does not fit in memory;
         a shorter history converges more slowly. Ignored by first-order optimizers and by
         custom optax transformations.
+    x0, optimizer, device
+        Shared start vector, optax optimizer name/GradientTransformation, jax device.
 
     Returns
     -------
