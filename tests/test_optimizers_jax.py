@@ -103,8 +103,7 @@ def test_device_vg_matches_host(make_opt_imager):
 # Each optimizer name the dispatcher accepts and the scipy method it selects
 SCIPY_METHOD_CASES = [
     ("lbfgs", "L-BFGS-B"), ("l-bfgs-b", "L-BFGS-B"), ("scipy", "L-BFGS-B"),
-    ("scipy-lbfgs", "L-BFGS-B"), ("bfgs", "BFGS"), ("cg", "CG"),
-    ("newton-cg", "Newton-CG"), ("tnc", "TNC"), ("slsqp", "SLSQP"),
+    ("scipy-lbfgs", "L-BFGS-B"), ("cg", "CG"), ("newton-cg", "Newton-CG"), ("tnc", "TNC"),
 ]
 SCIPY_METHOD_IDS = [c[0] for c in SCIPY_METHOD_CASES]
 
@@ -148,7 +147,7 @@ def test_a_new_optimizer_can_be_registered_without_editing_the_module():
         del _BACKENDS["counting"]
 
 
-@pytest.mark.parametrize("name", ["LBFGS", "BFGS", "Newton-CG", "TNC"])
+@pytest.mark.parametrize("name", ["LBFGS", "CG", "Newton-CG", "TNC"])
 def test_optimizer_names_are_case_insensitive(name):
     from ehtim.imaging.optimizers import resolve_backend
     assert resolve_backend(name) is resolve_backend(name.lower())
@@ -168,12 +167,12 @@ def test_a_registered_name_is_also_case_insensitive():
 def test_replacing_a_builtin_optimizer_warns():
     from ehtim.imaging.optimizers import _BACKENDS, ScipyBackend, register_optimizer
 
-    original = _BACKENDS["bfgs"]
+    original = _BACKENDS["tnc"]
     try:
         with pytest.warns(UserWarning, match="replacing the registered"):
-            register_optimizer("bfgs", ScipyBackend("CG"))
+            register_optimizer("tnc", ScipyBackend("CG"))
     finally:
-        _BACKENDS["bfgs"] = original
+        _BACKENDS["tnc"] = original
 
 
 def test_registering_a_non_backend_is_refused():
@@ -202,18 +201,14 @@ def test_the_callback_is_forwarded_to_scipy(make_opt_imager):
     assert seen and all(s.shape == np.shape(imgr._init_vec) for s in seen)
 
 
-def test_the_memory_guard_fires_through_the_backend(monkeypatch):
-    # Go through ScipyBackend so the test fails if it stops calling the check
-    import ehtim.imaging.optimizers as opt_mod
-
-    def spy(fun, x0, **kwargs):
-        return scipy.optimize.OptimizeResult(x=np.asarray(x0), fun=0.0, nit=0, success=True)
-
-    monkeypatch.setattr(opt_mod.scipy.optimize, "minimize", spy)
-    optdict = {"maxiter": 1, "ftol": 1e-6, "gtol": 1e-6, "maxcor": NHIST, "maxls": MAXLS}
-    with pytest.warns(UserWarning, match="dense"):
-        run_optimizer("bfgs", lambda: (None, None), x0=np.zeros(128 * 128),
-                      optdict=optdict, callback=None)
+@pytest.mark.parametrize("name,method", [("bfgs", "BFGS"), ("slsqp", "SLSQP")])
+def test_the_dense_scipy_methods_are_not_offered(name, method):
+    # BFGS and SLSQP store N x N matrices, too big for real images
+    from ehtim.imaging.optimizers import ScipyBackend
+    with pytest.raises(ValueError, match="registered names are"):
+        classify_optimizer(name)
+    with pytest.raises(ValueError, match="is not supported"):
+        ScipyBackend(method)
 
 
 def test_an_unknown_name_lists_the_registered_ones():
@@ -222,7 +217,7 @@ def test_an_unknown_name_lists_the_registered_ones():
 
 
 @pytest.mark.parametrize("optimizer,kind", [
-    (None, "scipy"), ("bfgs", "scipy"), ("adam", "optax"),
+    (None, "scipy"), ("cg", "scipy"), ("adam", "optax"),
     (lambda *a, **k: None, "callable"),
 ], ids=["default", "scipy-name", "optax-name", "user-callable"])
 def test_each_optimizer_shape_routes_to_its_backend(optimizer, kind):
@@ -302,7 +297,7 @@ def test_the_requested_method_reaches_scipy(monkeypatch, name, method):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["bfgs", "cg", "newton-cg", "tnc", "slsqp"])
+@pytest.mark.parametrize("name", ["cg", "newton-cg", "tnc"])
 def test_the_other_methods_reduce_the_objective(make_opt_imager, name):
     imgr = make_opt_imager()
     imgr.check_params()
@@ -314,18 +309,6 @@ def test_the_other_methods_reduce_the_objective(make_opt_imager, name):
     res = run_optimizer(name, lambda: (imgr.objfunc, imgr.objgrad),
                         x0=x0, optdict=optdict, callback=None)
     assert float(imgr.objfunc(res.x)) < f0
-
-
-def test_bfgs_warns_when_the_dense_hessian_is_large(make_opt_imager):
-    # 128x128 pixels means a 2 GiB inverse Hessian, above the 1 GiB threshold
-    from ehtim.imaging.optimizers import _warn_if_bfgs_hessian_is_large
-    # UserWarning so users see it by default
-    with pytest.warns(UserWarning, match="dense"):
-        _warn_if_bfgs_hessian_is_large("BFGS", 128 * 128)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        _warn_if_bfgs_hessian_is_large("BFGS", 32 * 32)      # 8 MiB, fine
-        _warn_if_bfgs_hessian_is_large("L-BFGS-B", 256 * 256)  # not BFGS, no dense matrix
 
 
 @pytest.mark.jax

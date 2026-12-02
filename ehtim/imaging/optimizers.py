@@ -19,25 +19,20 @@ _OPTAX_NAMES = frozenset({"optax-lbfgs", "optax-lbfgs-bt", "adam", "adamw", "sgd
 # and mcv transforms keep values in range), so the unconstrained scipy methods work directly.
 _SCIPY_METHODS = {
     "lbfgs": "L-BFGS-B", "l-bfgs-b": "L-BFGS-B", "scipy": "L-BFGS-B",
-    "scipy-lbfgs": "L-BFGS-B", "bfgs": "BFGS", "cg": "CG",
-    "newton-cg": "Newton-CG", "tnc": "TNC", "slsqp": "SLSQP",
+    "scipy-lbfgs": "L-BFGS-B", "cg": "CG", "newton-cg": "Newton-CG", "tnc": "TNC",
 }
+
+# BFGS and SLSQP are left out: they store dense N x N matrices, which do not fit in memory
+# for images of a useful size.
 
 # Options each scipy method reads. scipy warns about any other option and ignores it, so each
 # method gets only its own (`_scipy_options` renames the TNC and Newton-CG ones).
 _SCIPY_METHOD_OPTS = {
     "L-BFGS-B": {"maxiter", "ftol", "gtol", "maxcor", "maxls"},
-    "BFGS": {"maxiter", "gtol"},
     "CG": {"maxiter", "gtol"},
     "Newton-CG": {"maxiter", "xtol"},
     "TNC": {"maxfun", "ftol", "gtol"},
-    "SLSQP": {"maxiter", "ftol"},
 }
-
-# BFGS keeps a dense N x N inverse Hessian and scipy makes several temporaries of that size,
-# so warn once the matrix alone passes 1 GiB
-_BFGS_DENSE_WARN_BYTES = 1 << 30
-_BFGS_PEAK_FACTOR = 5
 
 _DEFAULT_LR = 1e-2  # step size for the first-order optax builtins (adam/sgd/...)
 _FTOL_STEPS = 10  # consecutive steps below ftol needed to stop on the ftol test
@@ -64,30 +59,6 @@ def _scipy_options(method, optdict):
     if method == "Newton-CG" and "ftol" in optdict:
         opts["xtol"] = optdict["ftol"]          # Newton-CG's only tolerance
     return opts
-
-
-def _warn_if_bfgs_hessian_is_large(method, n, stacklevel=4):
-    """Warn if BFGS would allocate a very large dense inverse Hessian.
-
-    Parameters
-    ----------
-    method : str
-        The scipy method about to run; only BFGS keeps a dense inverse Hessian.
-    n : int
-        Number of solver parameters.
-    stacklevel : int, optional
-        Frames to skip so the warning points at the caller rather than at this module.
-    """
-    if method != "BFGS":
-        return
-    nbytes = 8 * n * n
-    if nbytes > _BFGS_DENSE_WARN_BYTES:
-        warnings.warn(
-            f"BFGS stores a dense {n} x {n} inverse Hessian ({nbytes / 2**30:.1f} GiB) and "
-            f"needs several times that at peak (about "
-            f"{_BFGS_PEAK_FACTOR * nbytes / 2**30:.0f} GiB); use optimizer='lbfgs' unless "
-            f"you have that much memory.",
-            UserWarning, stacklevel=stacklevel)
 
 
 # -----------------------------------------------------------------------------
@@ -144,7 +115,6 @@ class ScipyBackend(OptimizerBackend):
 
     def run(self, build_loss, x0, optdict, callback, device):
         fun, jac = build_loss()
-        _warn_if_bfgs_hessian_is_large(self.method, np.size(x0))
         return scipy.optimize.minimize(fun, x0, method=self.method, jac=jac,
                                        options=_scipy_options(self.method, optdict),
                                        callback=callback)
