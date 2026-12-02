@@ -123,7 +123,7 @@ def test_survey_sys_noise_outer_axis_and_restore(obs_direct, gauss_im, gauss_pri
 
 
 # ---------------------------------------------------------------------------
-# L-BFGS history size (maxcor)
+# L-BFGS history size (maxcor_lbfgs)
 # ---------------------------------------------------------------------------
 
 
@@ -151,16 +151,16 @@ def test_survey_lbfgs_history_defaults_to_the_module_constant(
 
 
 def test_survey_lbfgs_history_is_tunable(obs_direct, gauss_im, gauss_prior, monkeypatch):
-    # A smaller maxcor uses less memory per grid point
+    # A smaller history uses less memory per grid point
     from ehtim.imaging.survey_gpu import run_survey_gpu
     seen = _spy_on_optdict(monkeypatch)
     run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
-                   weight_grid={"tv": np.array([1.0])}, maxit=3, maxcor=7)
+                   weight_grid={"tv": np.array([1.0])}, maxit=3, maxcor_lbfgs=7)
     assert seen["maxcor"] == 7
 
 
-def test_survey_passes_maxcor_to_the_optimizer(obs_direct, gauss_im, gauss_prior, monkeypatch):
-    # maxcor must reach resolve_optax through _inner_survey
+def test_survey_passes_maxcor_lbfgs_to_the_optimizer(obs_direct, gauss_im, gauss_prior, monkeypatch):
+    # maxcor_lbfgs must reach resolve_optax through _inner_survey
     import ehtim.imaging.survey_gpu as sg
     seen, real = [], sg.resolve_optax
 
@@ -170,7 +170,7 @@ def test_survey_passes_maxcor_to_the_optimizer(obs_direct, gauss_im, gauss_prior
 
     monkeypatch.setattr(sg, "resolve_optax", spy)
     sg.run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
-                      weight_grid={"tv": np.array([1.0])}, maxit=2, maxcor=7)
+                      weight_grid={"tv": np.array([1.0])}, maxit=2, maxcor_lbfgs=7)
     assert seen == [7]
 
 
@@ -201,7 +201,7 @@ def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, flat_pr
     from ehtim.imaging.survey_gpu import run_survey_gpu
     imgs, objs, _, chis = run_survey_gpu(_imager(obs_direct, gauss_im, flat_prior),
                                          weight_grid={"tv": np.array([1.0, 10.0])},
-                                         maxit=200, maxcor=5)
+                                         maxit=200, maxcor_lbfgs=5)
     assert imgs.shape[0] == 2
     assert np.all(np.isfinite(imgs)) and np.all(np.isfinite(objs))
     assert np.all(chis["vis"] > 0)
@@ -213,9 +213,9 @@ def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, flat_pr
 
 
 @pytest.mark.parametrize("bad", [0, -1, 7.9, None])
-def test_survey_rejects_a_nonsense_maxcor(obs_direct, gauss_im, gauss_prior, bad):
+def test_survey_rejects_a_nonsense_maxcor_lbfgs(obs_direct, gauss_im, gauss_prior, bad):
     # Bad values must raise before the survey changes any imager settings
     from ehtim.imaging.survey_gpu import run_survey_gpu
     with pytest.raises((ValueError, TypeError)):
         run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
-                       weight_grid={"tv": np.array([1.0])}, maxit=3, maxcor=bad)
+                       weight_grid={"tv": np.array([1.0])}, maxit=3, maxcor_lbfgs=bad)

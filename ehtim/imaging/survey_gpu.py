@@ -25,7 +25,7 @@ from ehtim.imaging.imager_backend import (
 )
 from ehtim.imaging.optimizers import optimize_fixed, resolve_optax
 
-NHIST = 50   # default L-BFGS history length; override with maxcor
+NHIST = 50   # default L-BFGS history length; override with maxcor_lbfgs
 MAXLS = 5    # zoom line-search cap; small so vmap doesn't pay the batch-worst-case every step
 
 
@@ -42,7 +42,7 @@ def _gaussian_prior(base, flux, fwhm_rad):
 
 
 def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device,
-                  maxcor=NHIST):
+                  maxcor_lbfgs=NHIST):
     """Vmap the scalar sub-grid for the imager's current (already initialized) state.
 
     Returns (images[B, Npix], objval[B], grid{axis_name: [B]}, chisqs{dname: [B]}) for the
@@ -74,8 +74,8 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
         imgr._regparams(), imgr._embed_mask, device=device)
 
     maxit = int(maxit if maxit is not None else imgr.maxit_next)
-    gt, needs_ls = resolve_optax(optimizer,
-                             {"maxiter": maxit, "maxcor": int(maxcor), "maxls": MAXLS})
+    gt, needs_ls = resolve_optax(
+        optimizer, {"maxiter": maxit, "maxcor": int(maxcor_lbfgs), "maxls": MAXLS})
     x0 = put(np.asarray(imgr._init_vec, float) if x0 is None else x0)
     init_d = put(np.asarray(imgr._init_arr))
     which_solve, transforms = imgr._which_solve, imgr._config.transforms
@@ -94,7 +94,7 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
 
 def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=None,
                    sys_noise=None, maxit=None, x0=None, optimizer="optax-lbfgs-bt",
-                   device=None, maxcor=NHIST):
+                   device=None, maxcor_lbfgs=NHIST):
     """Reconstruct a hyperparameter grid, vmapping the scalar axes on device.
 
     Single observation only, and jax-supported transforms and data terms only: raises
@@ -117,8 +117,8 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
         Fixed optax iterations per reconstruction (default imgr.maxit_next).
     x0, optimizer, device
         Shared start vector, optax optimizer name/GradientTransformation, jax device.
-    maxcor : int, optional
-        L-BFGS history length (default `NHIST`). The optimizer state holds 2*maxcor+3
+    maxcor_lbfgs : int, optional
+        L-BFGS history length (default `NHIST`). The optimizer state holds 2*maxcor_lbfgs+3
         image-sized vectors per grid point, so lower it if a large grid does not fit in memory;
         a shorter history converges more slowly. Ignored by first-order optimizers and by a
         user-supplied GradientTransformation.
@@ -134,8 +134,8 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     chisqs : dict
         {data_term: 1-D array of length B} reduced chi^2 of each reconstruction, per data term.
     """
-    if int(maxcor) < 1 or int(maxcor) != maxcor:
-        raise ValueError(f"maxcor must be a positive integer, got {maxcor!r}")
+    if int(maxcor_lbfgs) < 1 or int(maxcor_lbfgs) != maxcor_lbfgs:
+        raise ValueError(f"maxcor_lbfgs must be a positive integer, got {maxcor_lbfgs!r}")
 
     weight_grid = weight_grid or {}
     regparam_grid = regparam_grid or {}
@@ -160,7 +160,7 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
                 imgr.init_imager()
                 im_b, ob_b, gr_b, ch_b = _inner_survey(imgr, weight_grid, regparam_grid,
                                                        maxit, x0, optimizer, device,
-                                                       maxcor=maxcor)
+                                                       maxcor_lbfgs=maxcor_lbfgs)
                 images.append(im_b)
                 objval.append(ob_b)
                 for k, v in gr_b.items():
