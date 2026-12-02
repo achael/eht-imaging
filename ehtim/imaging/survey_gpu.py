@@ -120,8 +120,8 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     maxcor_lbfgs : int, optional
         L-BFGS history length (default `NHIST`). The optimizer state holds 2*maxcor_lbfgs+3
         image-sized vectors per grid point, so lower it if a large grid does not fit in memory;
-        a shorter history converges more slowly. Ignored by first-order optimizers and by a
-        user-supplied GradientTransformation.
+        a shorter history converges more slowly. Ignored by first-order optimizers and by
+        custom optax transformations.
 
     Returns
     -------
