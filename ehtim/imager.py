@@ -642,6 +642,13 @@ class Imager:
         except Exception:  # TODO -- issues for some users with res.message
             pass
 
+        # Warn outside the try block above, which suppresses all exceptions
+        if not np.all(np.isfinite(res.x)):
+            warnings.warn(
+                f"optimizer returned a non-finite (NaN or inf) image, so the result is not usable "
+                f"({getattr(res, 'message', 'no message')}); try another starting image or optimizer",
+                RuntimeWarning, stacklevel=2)
+
         print("==============================")
 
         # Format final image object
