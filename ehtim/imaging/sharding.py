@@ -31,6 +31,11 @@ has an incorrect transpose rule under shard_map, so we cannot differentiate thro
 it stands. Instead its grid->samples step is wrapped in a custom_vjp whose backward pass is
 an explicit forward nufft1 (see `_make_sharded_nufft2`).
 
+Known problem on the nfft path: creating cuFFT plans can hang inside the CUDA driver on some
+GPUs (seen on Blackwell), and every sharded nfft call creates plans. Fewer objective
+evaluations mean fewer chances to hang, so `Imager.make_image` recommends
+`optimizer='optax-lbfgs-bt'` for sharded nfft runs.
+
 jax and the sharding machinery are imported lazily, so `import ehtim` still works for
 people who do not have jax installed.
 """
