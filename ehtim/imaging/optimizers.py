@@ -200,7 +200,7 @@ class CallableBackend(OptimizerBackend):
       and ``stop`` settings, and ``callback(x)`` updates the progress display.
 
     The function runs the loop itself and must return a `scipy.optimize.OptimizeResult`, or
-    any object with the final vector in ``.x``.
+    any object with the final vector in ``.x`` and its objective value in ``.fun``.
 
     Every objective evaluation passes through the CPU, so this is slower than an optax
     optimizer on a GPU and does not work with ``shard=True``. To run your own optax

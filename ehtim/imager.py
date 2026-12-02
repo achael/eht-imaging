@@ -453,19 +453,15 @@ class Imager:
                    of the numpy analytic gradient; the objective is identical
                jax_device: jax device for the objective when use_jax=True; None uses the
                    jax default. e.g. jax.devices('gpu')[0] or jax.devices('cpu')[0]
-               optimizer (str or function): optimizer name. The default 'lbfgs' is scipy's
-                   L-BFGS-B on the CPU; 'cg', 'newton-cg' and 'tnc' are the other scipy
-                   choices. 'optax-lbfgs', 'optax-lbfgs-bt', 'adam', 'adamw', 'sgd' and
-                   'rmsprop' run the whole optimization on the GPU and are needed for
-                   shard=True. Your own optimizer can be a Python function or a name added
-                   with register_optimizer; see ehtim.imaging.optimizers.
 
-               optimizer: which minimizer to run. None (default) or 'lbfgs'/'scipy' uses
-                   scipy L-BFGS-B; an optax name ('optax-lbfgs', 'optax-lbfgs-bt', 'adam',
-                   ...) or an optax GradientTransformation runs on device; any other
-                   callable is called as
-                   optimizer(value_and_grad, x0, maxiter=, tol=, callback=) and must
-                   return a scipy OptimizeResult-like object with .x and .fun
+               optimizer (str or function): which minimizer to run, by name. None (default)
+                   or 'lbfgs' uses scipy L-BFGS-B on the CPU; 'cg', 'newton-cg' and 'tnc' are
+                   the other scipy choices. The optax names ('optax-lbfgs', 'optax-lbfgs-bt',
+                   'adam', 'adamw', 'sgd', 'rmsprop') run the whole optimization on the GPU.
+                   A Python function runs on the CPU and is called as
+                   optimizer(value_and_grad, x0, maxiter=, tol=, callback=); it must return
+                   a scipy OptimizeResult-like object with .x and .fun. register_optimizer
+                   adds your own names; see ehtim.imaging.optimizers
                shard (bool): split the data term across several GPUs. Requires an optax
                    optimizer; see ehtim.imaging.sharding for what each axis supports
                mesh: jax device mesh for shard=True; None builds one over all local GPUs
