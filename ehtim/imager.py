@@ -451,17 +451,19 @@ class Imager:
                grads (bool): whether or not to use image gradients
                use_jax (bool): use the jax autodiff objective (GPU-capable) in place
                    of the numpy analytic gradient; the objective is identical
-               jax_device: jax device for the objective when use_jax=True; None uses the
-                   jax default. e.g. jax.devices('gpu')[0] or jax.devices('cpu')[0]
+               jax_device: jax device for the objective when use_jax=True or the optimizer
+                   is an optax one; None uses the jax default. e.g. jax.devices('gpu')[0]
+                   or jax.devices('cpu')[0]
 
                optimizer (str or function): which minimizer to run, by name. None (default)
-                   or 'lbfgs' uses scipy L-BFGS-B on the CPU; 'cg', 'newton-cg' and 'tnc' are
-                   the other scipy choices. The optax names ('optax-lbfgs', 'optax-lbfgs-bt',
-                   'adam', 'adamw', 'sgd', 'rmsprop') run the whole optimization on the GPU.
-                   A Python function runs on the CPU and is called as
-                   optimizer(value_and_grad, x0, maxiter=, tol=, callback=); it must return
-                   a scipy OptimizeResult-like object with .x and .fun. register_optimizer
-                   adds your own names; see ehtim.imaging.optimizers
+                   or 'lbfgs' uses scipy L-BFGS-B; 'cg', 'newton-cg' and 'tnc' are the other
+                   scipy choices. scipy runs its loop on the CPU, and so does a Python
+                   function passed here, called as optimizer(value_and_grad, x0, maxiter=,
+                   tol=, callback=) and returning a scipy OptimizeResult-like object with .x
+                   and .fun; use_jax=True moves their objective to the GPU. The optax names
+                   ('optax-lbfgs', 'optax-lbfgs-bt', 'adam', 'adamw', 'sgd', 'rmsprop') run
+                   the whole loop on the GPU. register_optimizer adds your own names; see
+                   ehtim.imaging.optimizers
                shard (bool): split the data term across several GPUs. Requires an optax
                    optimizer; see ehtim.imaging.sharding for what each axis supports
                mesh: jax device mesh for shard=True; None builds one over all local GPUs

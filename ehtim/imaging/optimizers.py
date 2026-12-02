@@ -3,15 +3,20 @@
 You pick the optimizer with ``Imager.make_image(optimizer=...)``, usually by name. There are
 three kinds, and they differ in where the optimization loop runs:
 
-- **scipy** (``'lbfgs'``, the default, plus ``'cg'``, ``'newton-cg'`` and ``'tnc'``). The
-  loop runs on the CPU and calls the objective and its gradient at every step.
+- **scipy** (``'lbfgs'``, the default, plus ``'cg'``, ``'newton-cg'`` and ``'tnc'``). scipy's
+  loop runs in Python on the CPU and calls the objective and its gradient at every step.
 - **optax** (``'optax-lbfgs'``, ``'optax-lbfgs-bt'``, ``'adam'``, ``'adamw'``, ``'sgd'``,
-  ``'rmsprop'``). The whole loop is compiled with jax and runs on the GPU, so the image
-  stays on the device until the end. Use one of these to image on several GPUs with
-  ``shard=True``.
-- **your own function**, passed as ``optimizer=my_function``. It runs on the CPU, and ehtim
-  gives it a function that returns the objective and its gradient for a numpy vector. See
-  `CallableBackend` for what it is called with and what it must return.
+  ``'rmsprop'``). jax compiles the loop together with the objective and runs both on the
+  GPU (or on the device given by ``jax_device``), so the image stays there until the end.
+  Use one of these to image on several GPUs with ``shard=True``.
+- **your own function**, passed as ``optimizer=my_function``. Like scipy, it is plain
+  Python, so its loop runs on the CPU: jax cannot compile an arbitrary function. ehtim
+  gives it a function that takes a numpy vector and returns the objective and its gradient.
+  See `CallableBackend` for what it is called with and what it must return.
+
+With scipy or your own function, the objective runs with numpy on the CPU by default. With
+``use_jax=True`` it runs with jax on the GPU, but the image and its gradient are copied
+between the CPU and the GPU at every step. The optax optimizers avoid that copy.
 
 To add an optimizer under a new name, use `register_optimizer`. For example, the built-in
 ``'adam'`` uses a fixed step size of 1e-2; to use adam with another step size on the GPU:
@@ -122,7 +127,7 @@ class OptimizerBackend:
 
 
 class ScipyBackend(OptimizerBackend):
-    """A `scipy.optimize.minimize` method, which runs on the CPU.
+    """A `scipy.optimize.minimize` method. Its loop runs on the CPU.
 
     The method gets only the imager options it reads, so scipy never ignores a stopping
     rule without saying so.
@@ -189,22 +194,25 @@ class OptaxBackend(OptimizerBackend):
 
 
 class CallableBackend(OptimizerBackend):
-    """Your own optimizer, written as a Python function that runs on the CPU.
+    """Your own optimizer, written as a plain Python function.
 
     ehtim calls it as ``fn(value_and_grad, x0, maxiter=maxiter, tol=tol, callback=callback)``:
 
     - ``value_and_grad(x)`` takes the solver vector as a numpy array and returns the
       objective and its gradient. The gradient is None when the imager runs with
-      ``grads=False``.
+      ``grads=False``, unless ``use_jax=True``, which always gives it.
     - ``x0`` is the starting vector, ``maxiter`` and ``tol`` are the imager's ``maxit``
       and ``stop`` settings, and ``callback(x)`` updates the progress display.
 
     The function runs the loop itself and must return a `scipy.optimize.OptimizeResult`, or
     any object with the final vector in ``.x`` and its objective value in ``.fun``.
 
-    Every objective evaluation passes through the CPU, so this is slower than an optax
-    optimizer on a GPU and does not work with ``shard=True``. To run your own optax
-    optimizer on the GPU, register it with `OptaxBackend` instead.
+    The loop in your function runs on the CPU, because jax cannot compile an arbitrary
+    Python function. ``value_and_grad`` evaluates the numpy objective on the CPU, or with
+    ``use_jax=True`` the jax objective on the GPU, in which case x and the gradient are
+    copied between the CPU and the GPU on every call. An optax optimizer avoids that copy,
+    and only optax optimizers work with ``shard=True``. To run your own optax optimizer on
+    the GPU, register it with `OptaxBackend` instead.
 
     Parameters
     ----------
