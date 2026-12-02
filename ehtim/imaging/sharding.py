@@ -81,13 +81,39 @@ def build_mesh(devices=None, axis="shard"):
 
 
 def _sharded_padded(row_of, n_total, n_real, tail, dtype, sharding, fill):
-    """Build a sharded (n_total, *tail) array, taking real rows from `row_of`.
+    """Build an array of shape (n_total, *tail) that is split across the GPUs by its first axis.
 
-    Rows from `n_real` on are set to `fill`. Each shard is built separately, so no single
-    device holds the whole array. Assumes the leading axis is the sharded one.
+    Row i is ``row_of(i)`` for i < n_real, and the rows after that are padding set to
+    `fill`. Each GPU's piece is built on its own and sent straight to that GPU, so no GPU
+    ever holds the whole array. Both sharding modes use this: baseline sharding for the rows
+    of every data term (data, sigma and the transform arrays, closure terms included), and
+    frequency sharding through `stack_channels_on_device`.
+
+    Parameters
+    ----------
+    row_of : callable
+        ``row_of(i)`` returns row i, an array of shape `tail`.
+    n_total : int
+        Number of rows in the result, padding included. Must divide evenly across the GPUs.
+    n_real : int
+        Number of real rows. Rows n_real to n_total - 1 are padding.
+    tail : tuple of int
+        Shape of one row: () for data or sigma, (Npix,) for a row of a Fourier matrix.
+    dtype : numpy.dtype
+        Dtype of the result.
+    sharding : jax.sharding.Sharding
+        How the result is split across the GPUs.
+    fill : scalar
+        Value of the padding rows.
+
+    Returns
+    -------
+    jax.Array
+        Array of shape (n_total, *tail), with each GPU holding its own block of rows.
     """
     import jax
 
+    # index is the tuple of slices that picks out one GPU's piece of the full array
     def shard(index):
         rows = range(*index[0].indices(n_total))
         out = np.full((len(rows),) + tuple(tail), fill, dtype=dtype)
@@ -100,28 +126,33 @@ def _sharded_padded(row_of, n_total, n_real, tail, dtype, sharding, fill):
 
 
 def stack_channels_on_device(per_channel, nf_pad, sharding, fill):
-    """Stack per-channel arrays along a new channel axis, building each shard separately.
+    """Stack per-channel arrays into one array that is split across the GPUs by channel.
 
-    Channels beyond ``len(per_channel)`` are filled with `fill`; the caller's validity mask
-    removes their contribution.
+    Frequency sharding calls this three times for each data term: for the data values, the
+    sigmas and the Fourier matrices. Only data terms with a single Fourier matrix, such as
+    vis and amp, can be frequency sharded for now; closure and nfft terms raise before they
+    get here. Channels past ``len(per_channel)`` are padding set to `fill`, and the caller's
+    channel mask drops them from the objective.
 
     Parameters
     ----------
     per_channel : sequence of np.ndarray
-        One array per real channel, all the same shape.
+        One array per real channel, all the same shape: (Nvis,) for data or sigma,
+        (Nvis, Npix) for a Fourier matrix.
     nf_pad : int
-        Padded channel count, a multiple of the mesh size and at least the number of real
-        channels.
+        Number of channels in the result, padding included. A multiple of the GPU count and
+        at least ``len(per_channel)``.
     sharding : jax.sharding.Sharding
-        Sharding for the (nf_pad, *tail) result, channel axis first.
+        How the result is split across the GPUs, channel axis first.
     fill : scalar
-        Value for the padded channels. Use 1 for sigma, since a zero sigma makes the objective
-        NaN before the validity mask is applied.
+        Value for the padding channels: 0 for data and matrices, 1 for sigma, since a zero
+        sigma makes the objective NaN before the mask removes those channels.
 
     Returns
     -------
     jax.Array
-        Sharded array of shape (nf_pad, *per_channel[0].shape).
+        Array of shape (nf_pad, *per_channel[0].shape), with each GPU holding its own
+        channels.
     """
     n_real = len(per_channel)
     if nf_pad < n_real:
