@@ -24,6 +24,7 @@
 import copy
 import time
 import warnings
+import zlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -108,6 +109,8 @@ class ImagerRunState:
     systematic_noise: float | dict
     systematic_cphase_noise: float
     transform: Any
+    ttype: str
+    fourier_grid: Any
     weighting: str
     maxset: bool
     cp_uv_min: Any
@@ -225,6 +228,7 @@ class Imager:
 
         # Imager history
         self._change_imgr_params = True
+        self._data_sig_at_build = None
         self.nruns = 0
 
         # Bundled static config consumed by the backend. Must be rebuilt via
@@ -387,6 +391,14 @@ class Imager:
         """Return last image transform used."""
         return self._last('transform')
 
+    def ttype_last(self):
+        """Return last Fourier transform type used."""
+        return self._last('ttype')
+
+    def fourier_grid_last(self):
+        """Return last Fourier grid settings used."""
+        return self._last('fourier_grid')
+
     def converge(self, niter, blur_frac, pol, grads=True, **kwargs):
 
         blur = blur_frac * self.obs_next.res()
@@ -444,7 +456,7 @@ class Imager:
 
         return self.out_last()
 
-    def make_image(self, pol=None, grads=True, mf=False, **kwargs):
+    def make_image(self, pol=None, grads=True, mf=None, **kwargs):
         """Make an image using current imager settings.
 
            Args:
@@ -493,6 +505,8 @@ class Imager:
             mf_rm=kwargs.get('mf_rm', mf_cfg.mf_rm),
             mf_cm=kwargs.get('mf_cm', mf_cfg.mf_cm),
         )
+        # mf=None keeps the current setting
+        mf = self._config.mf if mf is None else mf
         self._config = self._config._replace(mf=mf, mf_config=new_mf_cfg)
         if kwargs.get('mf_which_solve') is not None:
             raise Exception("'mf_which_solve' argument for multifrequency imaging is deprecated -- use 'mf_order' instead!")
@@ -672,12 +686,27 @@ class Imager:
             self.freq_list,
         )
 
-        # Determine if we need to recompute the saved imager parameters on the next imager run
+        # Rebuild if anything that feeds the data products changed since they were built,
+        # including edits before the first run and in-place edits
+        data_changed = self._data_signature() != self._data_sig_at_build
+        if data_changed:
+            self._change_imgr_params = True
+
         if self.nruns == 0:
             return
 
         if self._config.pol != self.pol_last():
             print("changed polarization!")
+            self._change_imgr_params = True
+            return
+
+        if self._config.ttype != self.ttype_last():
+            print("changed Fourier transform type!")
+            self._change_imgr_params = True
+            return
+
+        if self._fft_params() != self.fourier_grid_last():
+            print("changed Fourier grid settings!")
             self._change_imgr_params = True
             return
 
@@ -715,6 +744,11 @@ class Imager:
             self._change_imgr_params = True
             return
 
+        if self.clipfloor_next != self.clipfloor_last():
+            print("changed clipfloor!")
+            self._change_imgr_params = True
+            return
+
         if self.debias_next != self.debias_last():
             print("changed debiasing!")
             self._change_imgr_params = True
@@ -735,8 +769,12 @@ class Imager:
             print("changed systematic cphase noise!")
             self._change_imgr_params = True
             return
+        if self.maxset_next != self.maxset_last():
+            print("changed closure maximal set!")
+            self._change_imgr_params = True
+            return
         if self.cp_uv_min != self.cp_uv_min_last():
-            print("changed cphase maximal/minimal set!")
+            print("changed cphase minimum uv distance!")
             self._change_imgr_params = True
             return
         if self.reffreq != self.reffreq_last():
@@ -763,6 +801,10 @@ class Imager:
             print("changed pol. cm imaging order!")
             self._change_imgr_params = True
             return
+
+        # Catch changes the history above doesn't track, such as an in-place edit to obs.data
+        if data_changed:
+            print("changed imager settings or data since the last run!")
 
         return
 
@@ -824,6 +866,7 @@ class Imager:
 
         if self._change_imgr_params:
             self._change_imgr_params = False
+        self._data_sig_at_build = self._data_signature()
 
     def make_chisq_dict(self, imcur):
         """Make a dictionary of current chi^2 term values
@@ -875,6 +918,38 @@ class Imager:
             systematic_cphase_noise=self.systematic_cphase_noise_next,
             cp_uv_min=self.cp_uv_min,
         )
+
+    def _data_signature(self):
+        """Return a snapshot of everything the data products are built from.
+
+        These are the inputs to compute_data_tuples. Regularizers and data-term weights are
+        left out because every run reads them fresh. Mutable settings are copied, so an
+        in-place edit shows up as a change.
+
+        Returns
+        -------
+        tuple
+            Snapshot that can be compared with ``==``.
+        """
+        weighting = self._data_weighting_params()
+        # snrcut and systematic_noise may be dicts, so copy them
+        weighting = weighting._replace(
+            snrcut=dict(weighting.snrcut),
+            systematic_noise=(dict(weighting.systematic_noise)
+                              if isinstance(weighting.systematic_noise, dict)
+                              else weighting.systematic_noise))
+        # Compare the prior by value, since make_image copies it on polarimetric runs; only its
+        # geometry and embed mask affect the data products
+        prior_key = (self.prior_next.xdim, self.prior_next.ydim, self.prior_next.psize,
+                     self.prior_next.pulse,
+                     (np.asarray(self.prior_next.imvec) > self.clipfloor_next).tobytes())
+        # Checksum each observation's data so in-place edits are detected
+        obs_key = tuple((id(obs), zlib.crc32(np.ascontiguousarray(obs.data).view(np.uint8)))
+                        for obs in self.obslist_next)
+        return (obs_key, prior_key, tuple(self.freq_list),
+                self.reffreq, self._config.pol, self._config.ttype, self.clipfloor_next,
+                tuple(sorted(self.dat_term_next.keys())), weighting,
+                self._fft_params())
 
     def _fft_params(self):
         """Bundle Fourier-grid params into a FourierGridParams NamedTuple for the backend."""
@@ -1084,13 +1159,14 @@ class Imager:
 
     def _append_image_history(self, outim, logstr):
         self.logstr += (logstr + "\n")
+        # Store copies of mutable settings so a later in-place edit shows up as a change
         self._history.append(ImagerRunState(
             out=outim,
-            obslist=self.obslist_next,
+            obslist=list(self.obslist_next),
             init=self.init_next,
             prior=self.prior_next,
-            reg_term=self.reg_term_next,
-            dat_term=self.dat_term_next,
+            reg_term=dict(self.reg_term_next),
+            dat_term=dict(self.dat_term_next),
             maxit=self.maxit_next,
             stop=self.stop_next,
             pol=self._config.pol,
@@ -1098,11 +1174,15 @@ class Imager:
             pflux=self.pflux_next,
             vflux=self.vflux_next,
             clipfloor=self.clipfloor_next,
-            snrcut=self.snrcut_next,
+            snrcut=dict(self.snrcut_next),
             debias=self.debias_next,
-            systematic_noise=self.systematic_noise_next,
+            systematic_noise=(dict(self.systematic_noise_next)
+                              if isinstance(self.systematic_noise_next, dict)
+                              else self.systematic_noise_next),
             systematic_cphase_noise=self.systematic_cphase_noise_next,
             transform=self._config.transforms,
+            ttype=self._config.ttype,
+            fourier_grid=self._fft_params(),
             weighting=self.weighting_next,
             maxset=self.maxset_next,
             cp_uv_min=self.cp_uv_min,
