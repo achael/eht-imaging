@@ -58,6 +58,31 @@ class MixedPolUnpackNaNWarning(UserWarning):
     """
 
 
+class ShardedLineSearchWarning(UserWarning):
+    """Emitted when a sharded nfft run uses the zoom line search (optimizer='optax-lbfgs').
+
+    Creating cuFFT plans can hang inside the CUDA driver on some GPUs, and each sharded nfft
+    evaluation creates plans. The zoom line search evaluates the objective more often than
+    backtracking (optimizer='optax-lbfgs-bt'), so it is more likely to hang. Suppressible:
+
+        warnings.filterwarnings(
+            'ignore', category=ehtim.warnings.ShardedLineSearchWarning
+        )
+    """
+
+
+class PolWeightingIgnoredWarning(UserWarning):
+    """Emitted when data weighting is set but the polarimetric terms ignore it.
+
+    The polarimetric data terms (pvis, m, vvis) do not use snrcut, systematic noise or
+    uv weighting, so these settings only affect the Stokes-I terms. Suppressible:
+
+        warnings.filterwarnings(
+            'ignore', category=ehtim.warnings.PolWeightingIgnoredWarning
+        )
+    """
+
+
 class PolDataNaNWarning(UserWarning):
     """Emitted when a polarimetric data term drops rows whose data or sigma is
     not finite, for example rows with missing cross-hand correlations.
