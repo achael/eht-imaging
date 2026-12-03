@@ -294,6 +294,21 @@ def test_plan_keeps_an_explicit_thread_count():
     assert plan.nthreads == 3
 
 
+def test_plan_passes_its_thread_count_to_finufft(monkeypatch):
+    """Both finufft plans are built with the chosen or explicit thread count."""
+    seen = []
+    real_plan = obsh.finufft.Plan
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("nthreads"))
+        return real_plan(*args, **kwargs)
+
+    monkeypatch.setattr(obsh.finufft, "Plan", spy)
+    obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=0)
+    obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=3)
+    assert seen == [1, 1, 3, 3]
+
+
 def test_nthreads_is_a_recognized_finufft_option(recwarn):
     """Building a plan with nthreads must not warn about an unknown option.
 
