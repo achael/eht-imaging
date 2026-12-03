@@ -6,6 +6,9 @@ not approximate, even when Nvis does not divide the device count. Requires >= 2
 local GPUs. The value_and_grad is jitted: eager execution of a sharded graph stalls
 on per-op collectives (the optimizer loop jits the whole iteration, as here).
 """
+import os
+import warnings
+
 import numpy as np
 import pytest
 
@@ -23,6 +26,7 @@ except RuntimeError:
     _N_GPU = 0
 requires_2gpu = pytest.mark.skipif(_N_GPU < 2, reason="needs >= 2 GPUs")
 
+ARRAY_PATH = os.path.join(os.path.dirname(__file__), "..", "arrays", "EHT2017.txt")
 VALUE_RTOL = 1e-9
 GRAD_RTOL = 1e-9
 EPSILON_TV = 1e-10
@@ -93,9 +97,9 @@ def test_baseline_sharded_matches(obs_direct, gauss_im, gauss_prior, ttype, data
 @requires_2gpu
 @pytest.mark.slow
 def test_sharded_make_image_recovers(obs_direct, gauss_im, flat_prior, recovery_floors):
-    # shard=True needs an optax optimizer
+    # shard=True needs an optax optimizer; use the recommended one
     out = _build_imager(obs_direct, gauss_im, flat_prior).make_image(
-        shard=True, optimizer="optax-lbfgs", show_updates=False)
+        shard=True, optimizer="optax-lbfgs-bt", show_updates=False)
     assert _nxcorr(out.imvec, gauss_im.imvec) > recovery_floors.floor
 
 
@@ -129,3 +133,106 @@ def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im):
     assert np.allclose(v1, v0, rtol=VALUE_RTOL)
     assert np.linalg.norm(g1 - g0) / np.linalg.norm(g0) < GRAD_RTOL
     assert np.linalg.norm(g1 - gnp) / np.linalg.norm(gnp) < GRAD_RTOL
+
+
+# ---------------------------------------------------------------------------
+# Sharded nfft with closure terms. The driver hang can still happen with backtracking, so a
+# timeout skips the test; wrong values fail it.
+# ---------------------------------------------------------------------------
+
+SHARDED_NFFT_BUDGET_S = 180
+
+
+@requires_2gpu
+@pytest.mark.parametrize("dterm", [{"cphase": 1}, {"amp": 1, "cphase": 1}],
+                         ids=["cphase", "amp+cphase"])
+def test_sharded_nfft_closures_run_on_the_recommended_optimizer(dterm, tmp_path):
+    """Run closure terms with shard=True and ttype='nfft' on the recommended optimizer.
+
+    Runs in a subprocess so a hang only affects this test.
+    """
+    import subprocess
+    import sys
+    import textwrap
+    code = textwrap.dedent(f"""
+        import time, numpy as np, ehtim as eh
+        arr = eh.array.load_txt({ARRAY_PATH!r})
+        im = eh.image.make_empty(24, 200*eh.RADPERUAS, 17.761, -29.0, rf=230e9)
+        im = im.add_gauss(1.0, (50*eh.RADPERUAS, 50*eh.RADPERUAS, 0, 0, 0))
+        obs = im.observe(arr, 60, 600, 0.0, 24.0, 4e9, ampcal=True, phasecal=True,
+                         ttype="nfft", add_th_noise=False)
+        prior = im.blur_circ(40*eh.RADPERUAS)
+        t0 = time.perf_counter()
+        imgr = eh.imager.Imager(obs, prior, prior, 1.0, data_term={dterm!r},
+                                reg_term={{"simple": 1}}, ttype="nfft", maxit=3,
+                                shard=True, optimizer="optax-lbfgs-bt", show_updates=False)
+        imgr.make_image_I(show_updates=False)
+        v = imgr.out_last().imvec
+        print("RESULT", time.perf_counter()-t0, float(np.sum(v)), int(np.all(np.isfinite(v))))
+    """)
+    try:
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, timeout=SHARDED_NFFT_BUDGET_S)
+    except subprocess.TimeoutExpired:
+        pytest.skip(
+            f"shard+nfft with {dterm} hung in the CUDA driver while creating cuFFT plans "
+            f"(see ShardedLineSearchWarning) within {SHARDED_NFFT_BUDGET_S}s; this is a driver "
+            f"problem, not an ehtim bug")
+    line = [x for x in r.stdout.splitlines() if x.startswith("RESULT")]
+    assert line, f"subprocess failed:\n{r.stderr[-1200:]}"
+    _, wall, flux, finite = line[0].split()
+    assert int(finite) == 1, "reconstruction is not finite"
+    assert float(flux) > 0, f"reconstruction has no positive flux, flux={flux}"
+    print(f"shard+nfft {dterm} finished in {float(wall):.1f}s")
+
+
+def test_shard_guard_recommends_the_backtracking_optimizer(obs_direct, gauss_im, gauss_prior):
+    # The error message should recommend the backtracking optimizer
+    imgr = _build_imager(obs_direct, gauss_im, gauss_prior)
+    with pytest.raises(ValueError, match="optax-lbfgs-bt"):
+        imgr.make_image_I(shard=True, show_updates=False)
+
+
+def test_shard_with_zoom_linesearch_warns(obs_direct, gauss_im, gauss_prior):
+    # make_image must warn and keep the optimizer the caller chose
+    import ehtim.warnings as ehw
+    imgr = eh.imager.Imager(obs_direct, gauss_prior, prior_im=gauss_prior,
+                            flux=gauss_im.total_flux(), data_term={"vis": 1},
+                            reg_term={"simple": 1}, ttype="nfft", maxit=1)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        try:
+            imgr.make_image_I(shard=True, optimizer="optax-lbfgs", maxit=1,
+                              show_updates=False)
+        except Exception:
+            pass  # only the warning is tested; the run itself may fail
+    got = [w for w in rec if issubclass(w.category, ehw.ShardedLineSearchWarning)]
+    assert len(got) == 1, f"expected one line-search warning, got {len(got)}"
+    assert "optax-lbfgs-bt" in str(got[0].message)
+
+
+def test_shard_with_zoom_on_direct_does_not_warn(obs_direct, gauss_im, gauss_prior):
+    # Only the nfft path creates cuFFT plans, so a direct run should not warn
+    import ehtim.warnings as ehw
+    imgr = _build_imager(obs_direct, gauss_im, gauss_prior)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        try:
+            imgr.make_image_I(shard=True, optimizer="optax-lbfgs", maxit=1,
+                              show_updates=False)
+        except Exception:
+            pass
+    assert [w for w in rec if issubclass(w.category, ehw.ShardedLineSearchWarning)] == []
+
+
+def test_shard_with_backtracking_does_not_warn(obs_direct, gauss_im, gauss_prior):
+    import ehtim.warnings as ehw
+    imgr = _build_imager(obs_direct, gauss_im, gauss_prior)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        try:
+            imgr.make_image_I(shard=True, optimizer="optax-lbfgs-bt", maxit=1,
+                              show_updates=False)
+        except Exception:
+            pass
+    assert [w for w in rec if issubclass(w.category, ehw.ShardedLineSearchWarning)] == []

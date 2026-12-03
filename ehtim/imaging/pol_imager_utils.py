@@ -1343,6 +1343,7 @@ def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
 
     Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
     unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
+    compute_data_tuples warns if snrcut, systematic_noise or weighting is set.
     """
 
     data_arr = Obsdata.unpack(['u','v','pvis','psigma'], conj=True)
@@ -1354,7 +1355,11 @@ def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
     return (vis, sigma, A)
 
 def chisqdata_pvis_nfft(Obsdata, Prior, **kwargs):
-    """Return the visibilities, sigmas, and nfft plan for an observation."""
+    """Return the visibilities, sigmas, and nfft plan for an observation.
+
+    Ignores the weighting keywords, like the direct version; compute_data_tuples warns if
+    snrcut, systematic_noise or weighting is set.
+    """
 
     # unpack keyword args
     fft_pad_factor = kwargs.get('fft_pad_factor',FFT_PAD_DEFAULT)
@@ -1382,6 +1387,7 @@ def chisqdata_m(Obsdata, Prior, mask, **kwargs):
 
     Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
     unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
+    compute_data_tuples warns if snrcut, systematic_noise or weighting is set.
     """
 
     mdata = Obsdata.unpack(['u','v','m','msigma'], conj=True)
@@ -1393,7 +1399,11 @@ def chisqdata_m(Obsdata, Prior, mask, **kwargs):
     return (m, sigmam, A)
 
 def chisqdata_m_nfft(Obsdata, Prior, **kwargs):
-    """Return the pol ratios, sigmas, and nfft plan for an observation."""
+    """Return the pol ratios, sigmas, and nfft plan for an observation.
+
+    Ignores the weighting keywords, like the direct version; compute_data_tuples warns if
+    snrcut, systematic_noise or weighting is set.
+    """
 
     # unpack keyword args
     fft_pad_factor = kwargs.get('fft_pad_factor',FFT_PAD_DEFAULT)
@@ -1421,6 +1431,7 @@ def chisqdata_vvis(Obsdata, Prior, mask, **kwargs):
 
     Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
     unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
+    compute_data_tuples warns if snrcut, systematic_noise or weighting is set.
     """
 
     data_arr = Obsdata.unpack(['u','v','vvis','vsigma'], conj=False)
@@ -1432,7 +1443,11 @@ def chisqdata_vvis(Obsdata, Prior, mask, **kwargs):
     return (vis, sigma, A)
 
 def chisqdata_vvis_nfft(Obsdata, Prior, **kwargs):
-    """Return the visibilities, sigmas, and nfft plan for an observation."""
+    """Return the visibilities, sigmas, and nfft plan for an observation.
+
+    Ignores the weighting keywords, like the direct version; compute_data_tuples warns if
+    snrcut, systematic_noise or weighting is set.
+    """
 
     # unpack keyword args
     fft_pad_factor = kwargs.get('fft_pad_factor',FFT_PAD_DEFAULT)
