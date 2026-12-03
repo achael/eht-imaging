@@ -85,6 +85,7 @@ def _backend_args(imgr):
 # ============================== dispatch ==============================
 @pytest.mark.jax
 def test_classify_optimizer():
+    """Names, None and a user function map to their backend kind; an unknown name is refused."""
     assert classify_optimizer(None) == "scipy"
     assert classify_optimizer("lbfgs") == "scipy"
     assert classify_optimizer("scipy-lbfgs") == "scipy"
@@ -125,13 +126,14 @@ SCIPY_METHOD_IDS = [c[0] for c in SCIPY_METHOD_CASES]
 
 @pytest.mark.parametrize("name,method", SCIPY_METHOD_CASES, ids=SCIPY_METHOD_IDS)
 def test_every_scipy_alias_maps_to_its_method(name, method):
+    """Each scipy optimizer name selects its scipy method."""
     from ehtim.imaging.optimizers import resolve_backend
     assert classify_optimizer(name) == "scipy"
     assert resolve_backend(name).method == method
 
 
 def test_a_new_optimizer_can_be_registered_without_editing_the_module():
-    # Register a backend that only counts its calls, then run it by name
+    """A backend defined outside the module can be registered, then run by name."""
     from ehtim.imaging.optimizers import (
         _BACKENDS,
         OptimizerBackend,
@@ -140,6 +142,7 @@ def test_a_new_optimizer_can_be_registered_without_editing_the_module():
     )
 
     class CountingBackend(OptimizerBackend):
+        """Counts its calls and returns the starting point unchanged."""
         kind = "scipy"
 
         def __init__(self):
@@ -164,11 +167,13 @@ def test_a_new_optimizer_can_be_registered_without_editing_the_module():
 
 @pytest.mark.parametrize("name", ["LBFGS", "CG", "Newton-CG", "TNC"])
 def test_optimizer_names_are_case_insensitive(name):
+    """Built-in names resolve the same in any case."""
     from ehtim.imaging.optimizers import resolve_backend
     assert resolve_backend(name) is resolve_backend(name.lower())
 
 
 def test_a_registered_name_is_also_case_insensitive():
+    """A registered name resolves in any case."""
     from ehtim.imaging.optimizers import _BACKENDS, ScipyBackend, register_optimizer
 
     register_optimizer("MyCG", ScipyBackend("CG"))
@@ -180,6 +185,7 @@ def test_a_registered_name_is_also_case_insensitive():
 
 
 def test_replacing_a_builtin_optimizer_warns():
+    """Registering a name that is already taken warns."""
     from ehtim.imaging.optimizers import _BACKENDS, ScipyBackend, register_optimizer
 
     original = _BACKENDS["tnc"]
@@ -191,20 +197,21 @@ def test_replacing_a_builtin_optimizer_warns():
 
 
 def test_registering_a_non_backend_is_refused():
+    """register_optimizer refuses anything that is not an OptimizerBackend."""
     from ehtim.imaging.optimizers import register_optimizer
     with pytest.raises(TypeError, match="OptimizerBackend"):
         register_optimizer("nonsense", lambda *a, **k: None)
 
 
 def test_a_scipy_backend_refuses_an_unsupported_method():
-    # Powell is a scipy method, but not one offered here
+    """ScipyBackend refuses a scipy method that is not offered, such as Powell."""
     from ehtim.imaging.optimizers import ScipyBackend
     with pytest.raises(ValueError, match="is not supported"):
         ScipyBackend("Powell")
 
 
 def test_the_callback_is_forwarded_to_scipy(make_opt_imager):
-    # make_image uses the callback for its progress display
+    """scipy calls the callback each iteration; make_image uses it for its progress display."""
     imgr = make_opt_imager()
     imgr.check_params()
     imgr.check_limits()
@@ -218,7 +225,7 @@ def test_the_callback_is_forwarded_to_scipy(make_opt_imager):
 
 @pytest.mark.parametrize("name,method", [("bfgs", "BFGS"), ("slsqp", "SLSQP")])
 def test_the_dense_scipy_methods_are_not_offered(name, method):
-    # BFGS and SLSQP store an N x N matrix, which grows with the square of the number of pixels
+    """BFGS and SLSQP are refused: their N x N matrix grows with the square of the number of pixels."""
     from ehtim.imaging.optimizers import ScipyBackend
     with pytest.raises(ValueError, match="registered names are"):
         classify_optimizer(name)
@@ -227,6 +234,7 @@ def test_the_dense_scipy_methods_are_not_offered(name, method):
 
 
 def test_an_unknown_name_lists_the_registered_ones():
+    """The error for an unknown name lists the registered names."""
     with pytest.raises(ValueError, match="registered names are"):
         classify_optimizer("no-such-optimizer")
 
@@ -236,6 +244,7 @@ def test_an_unknown_name_lists_the_registered_ones():
     (lambda *a, **k: None, "callable"),
 ], ids=["default", "scipy-name", "optax-name", "user-callable"])
 def test_each_kind_of_optimizer_resolves_to_its_backend(optimizer, kind):
+    """None, a scipy name, an optax name and a user function each get a backend of the right kind."""
     from ehtim.imaging.optimizers import resolve_backend
     assert classify_optimizer(optimizer) == kind
     assert resolve_backend(optimizer).kind == kind
@@ -243,8 +252,7 @@ def test_each_kind_of_optimizer_resolves_to_its_backend(optimizer, kind):
 
 @pytest.mark.parametrize("name,method", SCIPY_METHOD_CASES, ids=SCIPY_METHOD_IDS)
 def test_each_method_gets_only_options_it_reads(make_opt_imager, name, method):
-    # scipy warns about any option a method does not read, so no warning means each method
-    # got only its own
+    """No scipy method warns about an unknown option, so each gets only the options it reads."""
     from ehtim.imaging.optimizers import _scipy_options
     optdict = {"maxiter": 2, "ftol": 1e-6, "gtol": 1e-6, "maxcor": NHIST, "maxls": MAXLS}
     imgr = make_opt_imager()
@@ -273,7 +281,7 @@ def _toy_quadratic_grad(x):
 
 @pytest.mark.parametrize("method", sorted(_SCIPY_METHOD_OPTS))
 def test_every_omitted_option_really_is_unknown_to_the_method(method):
-    # Every option _SCIPY_METHOD_OPTS leaves out for a method must be one scipy warns about
+    """Every option _SCIPY_METHOD_OPTS leaves out for a method is one that scipy warns about."""
     optdict = {"maxiter": 2, "ftol": 1e-6, "gtol": 1e-6, "maxcor": NHIST, "maxls": MAXLS}
     for key, value in optdict.items():
         if key in _SCIPY_METHOD_OPTS[method] or key in {"maxfun", "xtol"}:
@@ -287,8 +295,7 @@ def test_every_omitted_option_really_is_unknown_to_the_method(method):
 
 
 def test_tnc_gets_an_evaluation_cap_and_newton_cg_a_tolerance():
-    # TNC limits function evaluations rather than iterations, and Newton-CG's only tolerance
-    # is xtol
+    """TNC gets maxiter as its evaluation limit, maxfun, and Newton-CG gets ftol as xtol."""
     from ehtim.imaging.optimizers import _scipy_options
     optdict = {"maxiter": 7, "ftol": 1e-5, "gtol": 1e-6, "maxcor": 50, "maxls": 40}
     assert _scipy_options("TNC", optdict)["maxfun"] == 7
@@ -299,7 +306,7 @@ def test_tnc_gets_an_evaluation_cap_and_newton_cg_a_tolerance():
 
 @pytest.mark.parametrize("name,method", SCIPY_METHOD_CASES, ids=SCIPY_METHOD_IDS)
 def test_the_requested_method_reaches_scipy(monkeypatch, name, method):
-    # Check the method scipy receives; a lower objective alone would not show which method ran
+    """Each name reaches scipy as the right method; a lower objective alone would not show which ran."""
     import ehtim.imaging.optimizers as opt_mod
     seen = {}
 
@@ -318,6 +325,7 @@ def test_the_requested_method_reaches_scipy(monkeypatch, name, method):
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["cg", "newton-cg", "tnc"])
 def test_the_other_methods_reduce_the_objective(make_opt_imager, name):
+    """CG, Newton-CG and TNC each lower the imaging objective."""
     imgr = make_opt_imager()
     imgr.check_params()
     imgr.check_limits()
@@ -334,7 +342,7 @@ def test_the_other_methods_reduce_the_objective(make_opt_imager, name):
 @pytest.mark.parametrize("name", ["adam", "adamw", "sgd", "rmsprop", "optax-lbfgs",
                                   "optax-lbfgs-bt"])
 def test_each_optax_name_reaches_the_transformation_builder(monkeypatch, name):
-    # Each optax name is passed unchanged to the function that builds its optimizer
+    """Each optax name is passed unchanged to the function that builds its optimizer."""
     import ehtim.imaging.optimizers as opt_mod
     seen = {}
 
@@ -353,7 +361,7 @@ def test_each_optax_name_reaches_the_transformation_builder(monkeypatch, name):
 
 @pytest.mark.jax
 def test_resolve_optax_refuses_a_non_optax_name():
-    # run_survey_gpu calls resolve_optax directly, so it must reject unknown names itself
+    """resolve_optax refuses a scipy name itself, since run_survey_gpu calls it directly."""
     from ehtim.imaging.optimizers import resolve_optax
     with pytest.raises(ValueError, match="unknown optax optimizer"):
         resolve_optax("lbfgs", {"maxcor": 50, "maxls": 40})
@@ -361,7 +369,7 @@ def test_resolve_optax_refuses_a_non_optax_name():
 
 @pytest.mark.jax
 def test_resolve_optax_finds_a_registered_name(register_for_test):
-    # run_survey_gpu takes optimizer names, so a registered optax optimizer must resolve too
+    """A registered optax optimizer resolves by name, as run_survey_gpu needs; the bare transformation does not."""
     from ehtim.imaging.optimizers import OptaxBackend, resolve_optax
     gt = optax.adam(3e-2)
     register_for_test("test-adam", OptaxBackend(gt))
@@ -373,7 +381,7 @@ def test_resolve_optax_finds_a_registered_name(register_for_test):
 
 @pytest.mark.jax
 def test_an_optax_transformation_has_to_be_registered_by_name():
-    # optimizer= takes names, like scipy's methods; the error says how to register one
+    """Passing an optax transformation directly fails with an error that says how to register it."""
     with pytest.raises(TypeError, match="register_optimizer"):
         classify_optimizer(optax.adam(1e-2))
 
@@ -413,7 +421,7 @@ def test_optax_lbfgs_recovers(make_opt_imager, gauss_im, recovery_floors):
 @pytest.mark.jax
 def test_registered_optax_optimizer_recovers(make_opt_imager, gauss_im, recovery_floors,
                                              register_for_test):
-    # A custom optax optimizer, used by name. adam is first-order, so it gets a lower floor
+    """A custom optax optimizer, used by name, recovers the source; adam gets the first-order floor."""
     from ehtim.imaging.optimizers import OptaxBackend
     name = register_for_test("test-adam-3e-2", OptaxBackend(optax.adam(3e-2)))
     out = make_opt_imager().make_image(optimizer=name, show_updates=False)
@@ -506,7 +514,7 @@ def test_maxiter_truncation_is_not_reported_as_success():
 
 @pytest.mark.jax
 def test_converged_run_reports_success(register_for_test):
-    # SGD with lr=0.5 reaches the optimum in one step, so the run counts as converged
+    """SGD with lr=0.5 reaches the optimum in one step, so the run is reported as converged."""
     from ehtim.imaging.optimizers import OptaxBackend
     sgd = register_for_test("test-sgd-0.5", OptaxBackend(optax.sgd(0.5)))
     res = run_optimizer(sgd, _toy_builder(_quadratic()),
@@ -518,8 +526,7 @@ def test_converged_run_reports_success(register_for_test):
 
 @pytest.mark.jax
 def test_gradient_stop_before_the_last_step_is_reported_as_convergence(register_for_test):
-    # Momentum can pass the gradient test and then step away from the optimum; the run
-    # still stopped on gtol
+    """Momentum can pass the gradient test and then step away from the optimum; that still counts as converged."""
     import jax.numpy as jnp
 
     def loss(x):
