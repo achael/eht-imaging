@@ -3432,7 +3432,7 @@ class TestPolChisqdataNaNRows:
         np.testing.assert_array_equal(data, obs_pol_direct.unpack(["pvis"], conj=True)["pvis"])
 
     def test_pol_imaging_with_missing_cross_hands_is_finite(self, obs_missing, gauss_im_pol):
-        """P imaging with missing cross-hands warns and gives a finite image."""
+        """P imaging with missing cross-hands warns and gives a finite image and chi^2."""
         with pytest.warns(ehw.PolDataNaNWarning):
             imgr = eh.imager.Imager(
                 obs_missing, gauss_im_pol, prior_im=gauss_im_pol,
@@ -3441,8 +3441,10 @@ class TestPolChisqdataNaNRows:
                 ttype="direct", pol="P", maxit=5,
             )
             out = imgr.make_image_P(show_updates=False)
+            chi2 = obs_missing.polchisq(out, dtype="pvis", ttype="direct")
         assert np.all(np.isfinite(out.qvec)) and np.all(np.isfinite(out.uvec))
         assert np.isfinite(imgr.out_last().total_flux())
+        assert np.isfinite(chi2)
 
 
 class TestComputeChisqdataTerm:
