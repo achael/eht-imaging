@@ -15,7 +15,7 @@ def test_natural_prior_default_is_next_to_module():
 
 
 def test_patch_prior_runs_from_any_directory(tmp_path, monkeypatch):
-    """patchPrior finds its default model outside the source tree and keeps a smooth image intact."""
+    """patchPrior finds its default model from any working directory and barely changes a smooth image."""
     monkeypatch.chdir(tmp_path)
     im = eh.image.Image(np.zeros((16, 16)), 6 * eh.RADPERUAS, 17.76, -29.0, rf=230e9)
     im = im.add_gauss(1.0, (30 * eh.RADPERUAS, 30 * eh.RADPERUAS, 0, 0, 0))
