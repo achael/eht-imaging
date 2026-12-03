@@ -2081,7 +2081,7 @@ def _place_jax_arrays(data_tuples, priorvec, initvec, device=None):
                       stacklevel=3)
 
     def put(a):
-        return jnp.asarray(a) if device is None else jax.device_put(a, device)
+        return jnp.asarray(a) if device is None else jax.device_put(np.asarray(a), device)
 
     # Each data tuple may hold a non-array entry (the nfft NFFTInfo); leave it be.
     data_d = {key: tuple(put(v) if hasattr(v, "shape") else v for v in val)

@@ -68,6 +68,19 @@ def test_survey_device_cpu_runs_on_the_cpu(obs_direct, gauss_im, gauss_prior):
     np.testing.assert_array_equal(on_cpu, reference)
 
 
+def test_survey_list_x0_with_device(obs_direct, gauss_im, gauss_prior):
+    """A start vector given as a list, with a device set, gives the same images as an array."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    cpu = jax.devices("cpu")[0]
+    imgr = _imager(obs_direct, gauss_im, gauss_prior)
+    imgr.init_imager()
+    x0 = np.asarray(imgr._init_vec, float)
+    grid = {"tv": np.array([1.0, 10.0])}
+    from_list = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x0.tolist(), device=cpu)[0]
+    from_array = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x0, device=cpu)[0]
+    np.testing.assert_array_equal(from_list, from_array)
+
+
 def test_survey_runs_and_shapes(obs_direct, gauss_im, gauss_prior):
     from ehtim.imaging.survey_gpu import run_survey_gpu
     grid = {"tv": np.array([1.0, 10.0]), "simple": np.array([1.0, 5.0])}
