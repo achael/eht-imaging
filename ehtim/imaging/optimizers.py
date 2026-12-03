@@ -1,38 +1,42 @@
 """Optimizers for the imaging objective.
 
-You pick the optimizer with ``Imager.make_image(optimizer=...)``, usually by name. There are
-three kinds, and they differ in where the optimization loop runs:
+You choose the optimizer with ``Imager.make_image(optimizer=...)``, usually by name. There
+are three kinds, and they differ in where the optimization loop runs:
 
-- **scipy** (``'lbfgs'``, the default, plus ``'cg'``, ``'newton-cg'`` and ``'tnc'``). scipy's
-  loop runs in Python on the CPU and calls the objective and its gradient at every step.
-- **optax** (``'optax-lbfgs'``, ``'optax-lbfgs-bt'``, ``'adam'``, ``'adamw'``, ``'sgd'``,
-  ``'rmsprop'``). These always use jax, whatever ``use_jax`` says. jax compiles the loop
-  together with the objective and runs both on one device, so the image stays there until
-  the end: the GPU if jax finds one, otherwise the CPU, or the device named by
-  ``jax_device``. Use one of these to image on several GPUs with ``shard=True``.
-- **your own function**, passed as ``optimizer=my_function``. Like scipy, it is plain
-  Python, so its loop runs on the CPU: jax cannot compile an arbitrary function. ehtim
-  gives it a function that takes a numpy vector and returns the objective and its gradient.
-  See `CallableBackend` for what it is called with and what it must return.
+- **scipy** (``'lbfgs'``, the default, and ``'cg'``, ``'newton-cg'`` and ``'tnc'``). The
+  loop runs in Python on the CPU and evaluates the objective and its gradient at each step.
+  See `ScipyBackend` for how each method uses the imager's ``maxit`` and ``stop``.
+- **optax** (``'optax-lbfgs'``, ``'optax-lbfgs-bt'``, ``'adam'``, ``'adamw'``, ``'sgd'``
+  and ``'rmsprop'``). jax compiles the loop together with the objective, so the image
+  stays on the device from the first step to the last. The device is ``jax_device`` if
+  you give one, and otherwise jax's default device: the GPU if there is one, else the
+  CPU. These optimizers always use jax, so ``use_jax`` makes no difference to them. They
+  are also the only ones that work with ``shard=True``, which splits the data over
+  several GPUs.
+- **your own function**, passed as ``optimizer=my_function``. It is plain Python, so its
+  loop runs on the CPU, as scipy's does. See `CallableBackend` for how it is called and
+  what it must return.
 
-With scipy or your own function, the objective runs with numpy on the CPU by default. With
-``use_jax=True`` it runs with jax on the GPU instead, and the image and its gradient are
-copied between the CPU and the GPU at every step. That copy is small next to the objective
-itself; the optax optimizers avoid it altogether.
+With scipy or your own function, the objective is evaluated with numpy on the CPU by
+default. With ``use_jax=True`` it is evaluated with jax instead, on the same device the
+optax optimizers use, and the image is copied there and its gradient back at every step.
+The copy takes little time compared with evaluating the objective.
 
-The GPU, with either kind of optimizer, pays off only for large data sets. For EHT-sized
-data the default (scipy with numpy on the CPU) is the fastest.
+The GPU, whether through ``use_jax=True`` or an optax optimizer, only pays off for large
+data sets. For EHT-sized data the default, scipy with numpy on the CPU, is fastest.
 
 To add an optimizer under a new name, use `register_optimizer`. For example, the built-in
-``'adam'`` uses a fixed step size of 1e-2; to use adam with another step size on the GPU:
+``'adam'`` has a fixed step size of 1e-2. To use adam with a larger step size, given an
+``Imager`` called ``imgr``:
 
 >>> import optax
 >>> from ehtim.imaging.optimizers import OptaxBackend, register_optimizer
 >>> register_optimizer("adam-3e-2", OptaxBackend(optax.adam(3e-2)))
 >>> out = imgr.make_image(optimizer="adam-3e-2")
 
-scipy's BFGS and SLSQP are not offered. Both store dense N x N matrices, which do not fit
-in memory for images of a useful size; ``'lbfgs'`` keeps only a short history instead.
+scipy's BFGS and SLSQP are not offered. Both store a dense N x N matrix for N unknowns, so
+their memory grows with the square of the number of pixels; ``'lbfgs'`` keeps only a short
+history of steps instead.
 """
 import warnings
 from functools import partial
@@ -40,22 +44,20 @@ from functools import partial
 import numpy as np
 import scipy.optimize
 
-# Built-in optimizer names, resolved in their respective paths. Listed here so
-# classify_optimizer can route the names without importing optax.
+# The built-in optax optimizers, registered by name below. Naming them here means optax
+# itself is only imported when one of them runs.
 _OPTAX_NAMES = frozenset({"optax-lbfgs", "optax-lbfgs-bt", "adam", "adamw", "sgd", "rmsprop"})
 
-# Optimizer names and the scipy method each selects. The problem is unconstrained (the log
-# and mcv transforms keep values in range), so the unconstrained scipy methods work directly.
+# Optimizer names and the scipy method each one runs. No bounds are passed, since the
+# default log and mcv transforms keep the image in range. BFGS and SLSQP are left out
+# because they store an N x N matrix, which grows with the square of the number of pixels.
 _SCIPY_METHODS = {
     "lbfgs": "L-BFGS-B", "l-bfgs-b": "L-BFGS-B", "scipy": "L-BFGS-B",
     "scipy-lbfgs": "L-BFGS-B", "cg": "CG", "newton-cg": "Newton-CG", "tnc": "TNC",
 }
 
-# BFGS and SLSQP are left out: they store dense N x N matrices, which do not fit in memory
-# for images of a useful size.
-
-# Options each scipy method reads. scipy warns about any other option and ignores it, so each
-# method gets only its own (`_scipy_options` renames the TNC and Newton-CG ones).
+# The options passed to each scipy method. scipy warns about and ignores options a method
+# does not read, so each gets only these (TNC gets maxiter as maxfun, Newton-CG ftol as xtol).
 _SCIPY_METHOD_OPTS = {
     "L-BFGS-B": {"maxiter", "ftol", "gtol", "maxcor", "maxls"},
     "CG": {"maxiter", "gtol"},
@@ -63,8 +65,8 @@ _SCIPY_METHOD_OPTS = {
     "TNC": {"maxfun", "ftol", "gtol"},
 }
 
-_DEFAULT_LR = 1e-2  # step size for the first-order optax builtins (adam/sgd/...)
-_FTOL_STEPS = 10  # consecutive steps below ftol needed to stop on the ftol test
+_DEFAULT_LR = 1e-2  # step size of the built-in adam, adamw, sgd and rmsprop
+_FTOL_STEPS = 10  # steps in a row with a relative change below ftol before the optax loop stops
 
 
 def _scipy_options(method, optdict):
@@ -73,14 +75,14 @@ def _scipy_options(method, optdict):
     Parameters
     ----------
     method : str
-        A scipy.optimize.minimize method name.
+        A `scipy.optimize.minimize` method: 'L-BFGS-B', 'CG', 'Newton-CG' or 'TNC'.
     optdict : dict
-        The imager's options: maxiter, ftol, gtol, maxcor, maxls.
+        The imager's options: 'maxiter', 'ftol', 'gtol', 'maxcor' and 'maxls'.
 
     Returns
     -------
     dict
-        Options for this method.
+        The ``options`` to pass to `scipy.optimize.minimize` for this method.
     """
     opts = {k: v for k, v in optdict.items() if k in _SCIPY_METHOD_OPTS[method]}
     if method == "TNC" and "maxiter" in optdict:
@@ -93,49 +95,55 @@ def _scipy_options(method, optdict):
 # -----------------------------------------------------------------------------
 # Optimizer backends
 # -----------------------------------------------------------------------------
-# Optimizer backends and the name -> backend registry; `register_optimizer` adds new names
-# without editing this module.
+# Each optimizer name maps to a backend that runs it; `register_optimizer` adds new names.
 
 
 class OptimizerBackend:
-    """Base class for the ways of minimizing the imaging objective.
+    """Base class for the optimizers that ``Imager.make_image`` can run.
 
-    Subclasses implement `run`. `kind` tells `Imager.make_image` which objective to build:
-    'optax' backends use the on-device objective, the others use host functions.
+    A subclass implements `run` and may set `kind`. When `kind` is 'optax', ``make_image``
+    builds the objective as jax functions; for 'scipy' and 'callable' it builds functions
+    of numpy arrays. `kind` is 'callable' unless a subclass sets it.
     """
 
     kind = "callable"
 
     def run(self, build_loss, x0, optdict, callback, device):
-        """Minimize and return a scipy OptimizeResult.
+        """Minimize the objective, starting from `x0`.
 
         Parameters
         ----------
         build_loss : callable
-            Builds the objective. Host backends call it with no arguments and get
-            `(fun, jac)`; device backends call it with a device and get
-            `(value_and_grad, loss, to_device, aux)`.
+            Builds the objective; see `run_optimizer` for what it returns. Call it with
+            no arguments, or with `device` when `kind` is 'optax'.
         x0 : numpy.ndarray
-            Initial solver vector.
+            The starting solver vector.
         optdict : dict
-            Stopping and memory options: maxiter, ftol, gtol, maxcor, maxls.
+            The imager's optimizer options: 'maxiter', 'ftol', 'gtol', 'maxcor' and
+            'maxls'.
         callback : callable or None
-            Called with the current x each iteration, host backends only.
-        device : jax.Device or None, optional
-            Device for the on-device backends.
+            Function to call with the current vector after each iteration; ``make_image``
+            uses it for its progress display. The optax loop is compiled, so it does not
+            call it.
+        device : jax.Device or None
+            The device for an 'optax' backend. None uses jax's default device.
 
         Returns
         -------
         scipy.optimize.OptimizeResult
+            The result, with the final vector in ``x`` and its objective value in
+            ``fun``.
         """
         raise NotImplementedError
 
 
 class ScipyBackend(OptimizerBackend):
-    """A `scipy.optimize.minimize` method. Its loop runs on the CPU.
+    """A `scipy.optimize.minimize` method, run on the CPU.
 
-    The method gets only the imager options it reads, so scipy never ignores a stopping
-    rule without saying so.
+    Each method is given only the imager options it reads. TNC has no iteration limit, so
+    the imager's ``maxit`` caps its objective evaluations instead. Newton-CG takes ``stop``
+    as its tolerance on the solution and needs the gradient, so it fails with
+    ``grads=False`` unless ``use_jax=True``.
 
     Parameters
     ----------
@@ -164,11 +172,11 @@ class ScipyBackend(OptimizerBackend):
 
 
 class OptaxBackend(OptimizerBackend):
-    """An optax optimizer that runs the whole optimization with jax, on the GPU if there is one.
+    """An optax optimizer, run with its whole loop compiled by jax.
 
-    The loop is compiled with jax, so the image and the optimizer state stay on the device
-    from the first step to the last. This is the only kind of optimizer that works with
-    ``shard=True``.
+    The image and the optimizer state stay on the device from the first step to the last.
+    The device is the ``jax_device`` given to ``make_image``, or else jax's default device,
+    the GPU if there is one. These are the only optimizers that work with ``shard=True``.
 
     Parameters
     ----------
@@ -203,21 +211,22 @@ class CallableBackend(OptimizerBackend):
 
     ehtim calls it as ``fn(value_and_grad, x0, maxiter=maxiter, tol=tol, callback=callback)``:
 
-    - ``value_and_grad(x)`` takes the solver vector as a numpy array and returns the
-      objective and its gradient. The gradient is None when the imager runs with
-      ``grads=False``, unless ``use_jax=True``, which always gives it.
+    - ``value_and_grad(x)`` takes the solver vector, the image values being solved for
+      after the imager's transforms (for example, log pixel values), as a numpy array. It
+      returns the objective and its gradient. The gradient is None if ``make_image`` was
+      called with ``grads=False`` and ``use_jax=False``.
     - ``x0`` is the starting vector, ``maxiter`` and ``tol`` are the imager's ``maxit``
       and ``stop`` settings, and ``callback(x)`` updates the progress display.
 
     The function runs the loop itself and must return a `scipy.optimize.OptimizeResult`, or
     any object with the final vector in ``.x`` and its objective value in ``.fun``.
 
-    The loop in your function runs on the CPU, because jax cannot compile an arbitrary
-    Python function. ``value_and_grad`` evaluates the numpy objective on the CPU, or with
-    ``use_jax=True`` the jax objective on the GPU, in which case x and the gradient are
-    copied between the CPU and the GPU on every call. An optax optimizer avoids that copy,
-    and only optax optimizers work with ``shard=True``. To run your own optax optimizer on
-    the GPU, register it with `OptaxBackend` instead.
+    Your function runs in Python, on the CPU, because jax cannot compile an arbitrary
+    Python function. By default ``value_and_grad`` evaluates the objective with numpy on
+    the CPU. With ``use_jax=True`` it uses jax instead, on ``jax_device`` or the GPU if
+    there is one, copying ``x`` there and the gradient back on each call. If your
+    optimizer is an optax one, register it with `OptaxBackend` instead: then the whole
+    loop runs on the device with no copies, and it works with ``shard=True``.
 
     Parameters
     ----------
@@ -226,13 +235,15 @@ class CallableBackend(OptimizerBackend):
 
     Examples
     --------
-    Wrap scipy's conjugate gradient method:
+    Run scipy's L-BFGS-B with a longer history than the built-in ``'lbfgs'`` keeps, given
+    an ``Imager`` called ``imgr``:
 
-    >>> def my_cg(value_and_grad, x0, *, maxiter, tol, callback=None):
-    ...     return scipy.optimize.minimize(value_and_grad, x0, method="CG", jac=True,
-    ...                                    options={"maxiter": maxiter, "gtol": tol},
-    ...                                    callback=callback)
-    >>> out = imgr.make_image(optimizer=my_cg)
+    >>> import scipy.optimize
+    >>> def my_lbfgs(value_and_grad, x0, *, maxiter, tol, callback=None):
+    ...     return scipy.optimize.minimize(
+    ...         value_and_grad, x0, method="L-BFGS-B", jac=True, callback=callback,
+    ...         options={"maxiter": maxiter, "gtol": tol, "maxcor": 200})
+    >>> out = imgr.make_image(optimizer=my_lbfgs)
     """
 
     kind = "callable"
@@ -277,10 +288,13 @@ def register_optimizer(name, backend):
 
     Examples
     --------
+    Register adam with a larger step size, and ``my_lbfgs`` from the `CallableBackend`
+    example, then use one of them by name:
+
     >>> import optax
     >>> register_optimizer("adam-3e-2", OptaxBackend(optax.adam(3e-2)))
-    >>> register_optimizer("my-cg", CallableBackend(my_cg))
-    >>> out = imgr.make_image(optimizer="adam-3e-2")
+    >>> register_optimizer("lbfgs-200", CallableBackend(my_lbfgs))
+    >>> out = imgr.make_image(optimizer="lbfgs-200")
     """
     key = name.lower()
     if key in _BACKENDS:
@@ -302,8 +316,8 @@ def resolve_backend(optimizer):
     Parameters
     ----------
     optimizer : None, str or callable
-        An optimizer name, or your own function (see `CallableBackend`). None keeps the
-        scipy L-BFGS-B default.
+        An optimizer name, or your own function (see `CallableBackend`). None means the
+        default, scipy's L-BFGS-B.
 
     Returns
     -------
@@ -338,44 +352,61 @@ def resolve_backend(optimizer):
 
 
 def classify_optimizer(optimizer):
-    """Return the path that handles `optimizer`: 'scipy', 'optax', or 'callable'.
+    """Return the kind of backend that runs `optimizer`: 'scipy', 'optax' or 'callable'.
 
-    ``Imager.make_image`` uses this to choose between the on-device and host objectives.
+    ``Imager.make_image`` uses this to decide which form of the objective to build.
+
+    Parameters
+    ----------
+    optimizer : None, str or callable
+        An optimizer name, or your own function. None means scipy's L-BFGS-B.
+
+    Returns
+    -------
+    str
+        The backend's `kind`.
     """
     return resolve_backend(optimizer).kind
 
 
 def run_optimizer(optimizer, build_loss, *, x0, optdict, callback=None, device=None):
-    """Minimize the imaging objective with whichever optimizer the caller picked.
+    """Minimize the imaging objective with the given optimizer.
 
-    The objective is passed as a builder because backends need it in different forms: host
-    backends want numpy functions, on-device backends want device arrays and a jax
-    value_and_grad. Pass the builder that matches `classify_optimizer`; a mismatch fails
-    immediately.
+    The objective is passed as a function that builds it, because the kinds of backend
+    need it in different forms: 'scipy' and 'callable' backends take functions of numpy
+    arrays, and 'optax' backends take jax functions. Use `classify_optimizer` to pick the
+    matching builder; the wrong one fails at once.
 
     Parameters
     ----------
     optimizer : None, str or callable
-        Picks the backend (see `resolve_backend`). None keeps scipy L-BFGS-B.
+        An optimizer name, or your own function (see `CallableBackend`). None means
+        scipy's L-BFGS-B.
     build_loss : callable
-        Host backends: `() -> (fun, jac)`, where `jac` is a gradient function, True if
-        `fun` already returns (value, grad), or None if there is no gradient.
-        Device backends: `(device) -> (value_and_grad, loss, to_device, aux)`.
+        Builds the objective. For 'scipy' and 'callable' backends, ``build_loss()``
+        returns ``(fun, jac)``: ``fun(x)`` is the objective, and ``jac`` is its gradient
+        function, True if ``fun`` returns ``(value, grad)``, or None if there is no
+        gradient. For 'optax' backends, ``build_loss(device)`` returns
+        ``(value_and_grad, loss, to_device, aux)``: jax functions for the objective with
+        and without its gradient, a function that puts the starting vector on the
+        device, and the sharded data, or None on a single device.
     x0 : numpy.ndarray
-        Initial solver vector.
+        The starting solver vector.
     optdict : dict
-        maxiter, ftol, gtol, maxcor, maxls. Each scipy method is handed only the subset
-        it reads; the optax path stops on maxiter/ftol/gtol and configures itself from
-        maxcor/maxls.
+        'maxiter', 'ftol', 'gtol', 'maxcor' and 'maxls'. Each scipy method is given only
+        the ones it reads. The optax loop stops on 'maxiter', 'ftol' and 'gtol', and the
+        built-in optax L-BFGS optimizers also read 'maxcor' and 'maxls'.
     callback : callable, optional
-        Called with the current x each iteration (host backends only).
-    device : optional
-        Device for the on-device backends.
+        Function to call with the current vector after each iteration. The optax loop
+        is compiled, so it does not call it.
+    device : jax.Device, optional
+        The device for 'optax' backends. None uses jax's default device.
 
     Returns
     -------
     scipy.optimize.OptimizeResult
-        Same type for every backend, so callers read ``.x`` and ``.fun`` the same way.
+        The result, with the final vector in ``x`` and its objective value in ``fun``.
+        The result of your own optimizer function is returned as it is.
     """
     return resolve_backend(optimizer).run(build_loss, x0, optdict, callback, device)
 
@@ -414,10 +445,28 @@ def resolve_optax(optimizer, optdict):
 
 
 def _optax_transformation(spec, optdict):
-    """Build the transformation for an `OptaxBackend` spec; see `resolve_optax`.
+    """Return the optax transformation for an `OptaxBackend` spec.
 
-    A built-in name is built here, with the L-BFGS settings from `optdict` and step size
-    `_DEFAULT_LR` for the first-order rules. A transformation is returned as given.
+    Parameters
+    ----------
+    spec : str or optax.GradientTransformation
+        A built-in optax name, or a transformation, which is returned as given.
+    optdict : dict
+        The built-in L-BFGS optimizers read 'maxcor' and 'maxls'. The built-in adam,
+        adamw, sgd and rmsprop use the step size `_DEFAULT_LR`.
+
+    Returns
+    -------
+    gt : optax.GradientTransformation
+        The update rule.
+    needs_linesearch : bool
+        True if each update also needs the current value and a way to re-evaluate the
+        loss, as line searches do.
+
+    Raises
+    ------
+    ValueError
+        If `spec` is a string that is not a built-in optax name.
     """
     import optax
 

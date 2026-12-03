@@ -121,7 +121,8 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
         a shorter history converges more slowly. Ignored by first-order optimizers and by
         custom optax transformations.
     x0, optimizer, device
-        Shared start vector, optax optimizer name (built in or registered), jax device.
+        The starting vector shared by all grid points, an optax optimizer name (built-in,
+        or registered with an `OptaxBackend`), and the jax device to run on.
 
     Returns
     -------
