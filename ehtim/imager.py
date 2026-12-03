@@ -106,7 +106,7 @@ class ImagerRunState:
     clipfloor: float
     snrcut: dict
     debias: bool
-    systematic_noise: float
+    systematic_noise: float | dict
     systematic_cphase_noise: float
     transform: Any
     ttype: str
