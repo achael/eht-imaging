@@ -265,9 +265,21 @@ def test_finufft_nthreads_uses_one_thread_for_eht_sized_transforms():
 def test_finufft_nthreads_grows_with_size_up_to_the_core_count(monkeypatch):
     """The thread count grows with the work, up to the number of available cores."""
     monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
     assert obsh.finufft_nthreads(64, 64, 200_000) == 3            # 216k of work: 3 threads
     assert obsh.finufft_nthreads(256, 256, 1000) == 4            # the grid alone counts as 262k cells
     assert obsh.finufft_nthreads(512, 512, 10_000_000) == 16     # capped at the 16 available cores
+
+
+def test_finufft_nthreads_stays_within_omp_num_threads(monkeypatch):
+    """A pool that sets OMP_NUM_THREADS gets no more threads than that per worker."""
+    monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    assert obsh.finufft_nthreads(400, 400, 2_000_000) == 1
+    monkeypatch.setenv("OMP_NUM_THREADS", "4,2")
+    assert obsh.finufft_nthreads(400, 400, 2_000_000) == 4
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    assert obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=3).nthreads == 3
 
 
 def test_plan_picks_threads_from_size_when_nthreads_is_zero():

@@ -1487,7 +1487,7 @@ def finufft_nthreads(xdim, ydim, npts):
 
     Small transforms, such as EHT-sized images, run fastest on one thread. Larger ones get
     one thread per NFFT_WORK_PER_THREAD of work (points plus upsampled grid cells), up to
-    the number of available cores.
+    the number of available cores, or OMP_NUM_THREADS if that is set and smaller.
 
     Parameters
     ----------
@@ -1506,6 +1506,9 @@ def finufft_nthreads(xdim, ydim, npts):
         ncores = len(os.sched_getaffinity(0))
     except AttributeError:            # not available on macOS
         ncores = os.cpu_count() or 1
+    omp_limit = os.environ.get("OMP_NUM_THREADS", "").split(",")[0].strip()
+    if omp_limit.isdigit() and int(omp_limit) > 0:
+        ncores = min(ncores, int(omp_limit))
     return int(max(1, min(ncores, work // NFFT_WORK_PER_THREAD)))
 
 
@@ -1555,8 +1558,8 @@ class NFFTInfo:
     eps is the requested relative accuracy of the NFFT.
 
     nthreads is the number of threads finufft may use per transform; 0 chooses it from
-    the transform size. OMP_NUM_THREADS does not change it. Only these finufft plans use
-    it; the jax path does not.
+    the transform size, never above OMP_NUM_THREADS if that is set. Only these finufft
+    plans use it; the jax path does not.
 
     npad and p_rad are accepted for backwards compatibility with the
     old pynfft.NFFT implementation but are unused under finufft, which
