@@ -23,8 +23,9 @@ optax optimizers use, and the image is copied there and its gradient back at eve
 The copy takes little time compared with evaluating the objective.
 
 For a single EHT-sized image the default, scipy with numpy on the CPU, is faster than the
-GPU. The GPU pays off for large data sets, and for many images at once: a parameter survey
-with `ehtim.imaging.survey_gpu.run_survey_gpu` solves the whole grid together on the GPU.
+GPU. The GPU pays off for large data sets. For many images at once, such as a parameter
+survey, see `ehtim.imaging.survey_gpu.run_survey_gpu`, which solves the whole grid together
+on the GPU.
 
 To add an optimizer under a new name, use `register_optimizer`. For example, the built-in
 ``'adam'`` has a fixed step size of 1e-2. To use adam with a larger step size, given an
