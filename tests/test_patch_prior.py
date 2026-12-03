@@ -3,6 +3,7 @@
 import os
 
 import numpy as np
+import pytest
 
 import ehtim as eh
 from ehtim.imaging.patch_prior import NATURAL_PRIOR_FILE, patchPrior
@@ -26,3 +27,10 @@ def test_patch_prior_runs_from_any_directory(tmp_path, monkeypatch):
     assert count == 64  # every pixel is covered by patchSize**2 patches
     assert abs(out.total_flux() - im.total_flux()) < 0.01
     assert out.compare_images(im, metric=["nxcorr"])[0][0] > 0.999
+
+
+def test_patch_prior_missing_file_says_how_to_get_it(tmp_path):
+    """A missing patch model raises an error that says where to download it."""
+    im = eh.image.Image(np.ones((16, 16)), 6 * eh.RADPERUAS, 17.76, -29.0, rf=230e9)
+    with pytest.raises(FileNotFoundError, match="download it from https://"):
+        patchPrior(im, 1e4, patchPriorFile=str(tmp_path / "naturalPrior.mat"))

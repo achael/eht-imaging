@@ -17,11 +17,18 @@ import scipy.io
 
 import ehtim.image as image
 
-# Default patch model. It sits next to this module in a source or editable install but is
-# not in the wheel, so wheel installs need patchPriorFile.
+# Default patch model. It is in the source tree but not in pip installs, so only editable
+# installs and runs from the source tree find it; otherwise pass patchPriorFile.
 NATURAL_PRIOR_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'naturalPrior.mat')
+NATURAL_PRIOR_URL = 'https://github.com/achael/eht-imaging/raw/main/ehtim/imaging/naturalPrior.mat'
 
 def patchPrior(im, beta, patchPriorFile=NATURAL_PRIOR_FILE, patchSize=8 ):
+
+    if not os.path.isfile(patchPriorFile):
+        raise FileNotFoundError(
+            f"Patch model not found: {patchPriorFile}. The default naturalPrior.mat is not included "
+            f"in pip installs; download it from {NATURAL_PRIOR_URL} and pass its path as patchPriorFile."
+        )
 
     # load data
     ldata = scipy.io.loadmat(patchPriorFile)
