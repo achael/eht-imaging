@@ -46,7 +46,7 @@ ran 13 to 22 times faster.
 ## Optional Dependencies
 Certain functions require packages not in the default install:
 
-- [pandas](http://www.pandas.pydata.org/) for the legacy `ehtim.statistics.dataframes` utilities and the flag-file CSV reader / scan-id binning helpers in `Obsdata`
+- [pandas](https://pandas.pydata.org/) for the legacy `ehtim.statistics.dataframes` utilities and the flag-file CSV reader / scan-id binning helpers in `Obsdata`
 - [paramsurvey](https://github.com/wumpus/paramsurvey) for the parameter-survey utilities in `ehtim.survey`
 - [plotly](https://plotly.com/python/) for the interactive plotting module `ehtim.plotting.interactive`
 
@@ -84,7 +84,7 @@ Scripts in the examples directory contain several older simple example workflows
 ## Citation
 If you use ehtim in your publication, please cite [Chael+ 2018](http://adsabs.harvard.edu/abs/2018ApJ...857...23C).
 
-The latest version is also available as a static doi on [Zenodo](https://zenodo.org/badge/latestdoi/42943499).
+The latest version is also available as a static doi on [Zenodo](https://doi.org/10.5281/zenodo.2614008).
 
 ## Selected publications that use ehtim
 
@@ -106,7 +106,7 @@ Let us know if you use eht-imaging in your publication and we'll list it here!
 
 - The Currrent Ability to Test Theories of Gravity with Black Hole Shadows, [Mizuno et al. 2018](https://arxiv.org/abs/1804.05812)
 
-- The Scattering and Intrinsic Structure of Sagittarius A* at Radio Wavelengths, [Johnson et al. 2018](https://arxiv.org/abs/18008.08966)
+- The Scattering and Intrinsic Structure of Sagittarius A* at Radio Wavelengths, [Johnson et al. 2018](https://arxiv.org/abs/1808.08966)
 
 - Testing GR with the Black Hole Shadow Size and Asymmetry of Sagittarius A*: Limitations from Interstellar Scattering, [Zhu et al. 2018](https://arxiv.org/abs/1811.02079)
 

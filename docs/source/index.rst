@@ -70,7 +70,7 @@ Optional Dependencies
 ---------------------
 Certain functions require packages not in the default install:
 
-- `pandas <http://www.pandas.pydata.org/>`_ for the legacy ``ehtim.statistics.dataframes`` utilities and the flag-file CSV reader / scan-id binning helpers in ``Obsdata``
+- `pandas <https://pandas.pydata.org/>`_ for the legacy ``ehtim.statistics.dataframes`` utilities and the flag-file CSV reader / scan-id binning helpers in ``Obsdata``
 - `paramsurvey <https://github.com/wumpus/paramsurvey>`_ for the parameter-survey utilities in ``ehtim.survey``
 - `plotly <https://plotly.com/python/>`_ for the interactive plotting module ``ehtim.plotting.interactive``
 
@@ -111,7 +111,7 @@ Citation
 --------------------------------
 If you use ehtim in your publication, please cite `Chael+ 2018 <http://adsabs.harvard.edu/abs/2018ApJ...857...23C>`_.
 
-The latest version is also available as a static doi on `Zenodo <https://zenodo.org/badge/latestdoi/42943499>`_.
+The latest version is also available as a static doi on `Zenodo <https://doi.org/10.5281/zenodo.2614008>`_.
 
 
 Documentation
