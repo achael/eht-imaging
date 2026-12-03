@@ -3354,6 +3354,7 @@ class TestPolChisqdataNaNRows:
 
     @pytest.fixture(scope="class")
     def obs_missing(self, obs_pol_direct):
+        """The polarized test observation with RL and LR missing on some rows and RR on others."""
         obs = obs_pol_direct.switch_polrep("circ")
         data = obs.data.copy()
         data["rlvis"][:self.N_CROSS] = np.nan
@@ -3368,6 +3369,7 @@ class TestPolChisqdataNaNRows:
     ])
     @pytest.mark.parametrize("ttype", ["direct", "nfft"])
     def test_drops_missing_rows(self, obs_missing, gauss_im_pol, dtype, ndrop, conj, ttype):
+        """Each pol term, direct and nfft, drops the rows it cannot use and warns with the count."""
         import ehtim.imaging.pol_imager_utils as pu
         if ttype == "direct":
             fn = getattr(pu, f"chisqdata_{dtype}")
@@ -3385,6 +3387,7 @@ class TestPolChisqdataNaNRows:
         assert nuv == len(data)
 
     def test_clean_data_unchanged_and_silent(self, obs_pol_direct, gauss_im_pol):
+        """Data with nothing missing passes through unchanged, with no warning."""
         from ehtim.imaging.pol_imager_utils import chisqdata_pvis
         mask = np.ones(gauss_im_pol.imvec.size, dtype=bool)
         with warnings.catch_warnings():
@@ -3393,6 +3396,7 @@ class TestPolChisqdataNaNRows:
         np.testing.assert_array_equal(data, obs_pol_direct.unpack(["pvis"], conj=True)["pvis"])
 
     def test_pol_imaging_with_missing_cross_hands_is_finite(self, obs_missing, gauss_im_pol):
+        """P imaging with missing cross-hands warns and gives a finite image."""
         with pytest.warns(ehw.PolDataNaNWarning):
             imgr = eh.imager.Imager(
                 obs_missing, gauss_im_pol, prior_im=gauss_im_pol,
