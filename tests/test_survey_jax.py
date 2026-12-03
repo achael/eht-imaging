@@ -120,3 +120,102 @@ def test_survey_sys_noise_outer_axis_and_restore(obs_direct, gauss_im, gauss_pri
     # sys_noise inflates the errors, so the two rows must differ
     spread = np.max(np.abs(images[0] - images[1])) / np.max(np.abs(images[0]))
     assert spread > 1e-6, f"sys_noise made no difference (max rel diff {spread:.2e})"
+
+
+# ---------------------------------------------------------------------------
+# L-BFGS history size (maxcor_lbfgs)
+# ---------------------------------------------------------------------------
+
+
+def _spy_on_optdict(monkeypatch):
+    """Record the options that survey_gpu passes to resolve_optax."""
+    from ehtim.imaging import survey_gpu
+    seen = {}
+    real = survey_gpu.resolve_optax
+
+    def spy(optimizer, optdict):
+        seen.update(optdict)
+        return real(optimizer, optdict)
+
+    monkeypatch.setattr(survey_gpu, "resolve_optax", spy)
+    return seen
+
+
+def test_survey_lbfgs_history_defaults_to_the_module_constant(
+        obs_direct, gauss_im, gauss_prior, monkeypatch):
+    from ehtim.imaging.survey_gpu import NHIST, run_survey_gpu
+    seen = _spy_on_optdict(monkeypatch)
+    run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
+                   weight_grid={"tv": np.array([1.0])}, maxit=3)
+    assert seen["maxcor"] == NHIST
+
+
+def test_survey_lbfgs_history_is_tunable(obs_direct, gauss_im, gauss_prior, monkeypatch):
+    # A smaller history uses less memory per grid point
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    seen = _spy_on_optdict(monkeypatch)
+    run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
+                   weight_grid={"tv": np.array([1.0])}, maxit=3, maxcor_lbfgs=7)
+    assert seen["maxcor"] == 7
+
+
+def test_survey_passes_maxcor_lbfgs_to_the_optimizer(obs_direct, gauss_im, gauss_prior, monkeypatch):
+    # maxcor_lbfgs must reach resolve_optax through _inner_survey
+    import ehtim.imaging.survey_gpu as sg
+    seen, real = [], sg.resolve_optax
+
+    def spy(optimizer, optdict):
+        seen.append(optdict["maxcor"])
+        return real(optimizer, optdict)
+
+    monkeypatch.setattr(sg, "resolve_optax", spy)
+    sg.run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
+                      weight_grid={"tv": np.array([1.0])}, maxit=2, maxcor_lbfgs=7)
+    assert seen == [7]
+
+
+@pytest.mark.parametrize("name", ["optax-lbfgs", "optax-lbfgs-bt"])
+def test_survey_maxcor_sizes_the_optimizer_state(name):
+    # Go through resolve_optax, which maps maxcor to optax's memory_size
+    pytest.importorskip("optax")
+    import jax.numpy as jnp
+
+    from ehtim.imaging.optimizers import resolve_optax
+    from ehtim.imaging.survey_gpu import MAXLS
+
+    def state_bytes(m):
+        gt, _ = resolve_optax(name, {"maxiter": 1, "maxcor": m, "maxls": MAXLS})
+        st = gt.init(jnp.zeros(4096, dtype=jnp.float64))
+        return sum(np.asarray(x).nbytes for x in jax.tree_util.tree_leaves(st))
+
+    # The L-BFGS state holds about 2m+3 vectors, so m=50 must use over 4 times the memory of m=5
+    small, large = state_bytes(5), state_bytes(50)
+    assert large > 4 * small, (
+        f"maxcor should size the state through resolve_optax: "
+        f"5 -> {small} B, 50 -> {large} B")
+
+
+def test_survey_smaller_history_still_reconstructs(obs_direct, gauss_im, flat_prior,
+                                                   recovery_floors):
+    # A short history converges more slowly, but from a flat start it must still find the source
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    imgs, objs, _, chis = run_survey_gpu(_imager(obs_direct, gauss_im, flat_prior),
+                                         weight_grid={"tv": np.array([1.0, 10.0])},
+                                         maxit=200, maxcor_lbfgs=5)
+    assert imgs.shape[0] == 2
+    assert np.all(np.isfinite(imgs)) and np.all(np.isfinite(objs))
+    assert np.all(chis["vis"] > 0)
+    truth = gauss_im.imvec
+    for b in range(imgs.shape[0]):
+        a, t = imgs[b] - imgs[b].mean(), truth - truth.mean()
+        nx = float(np.sum(a * t) / np.sqrt(np.sum(a * a) * np.sum(t * t)))
+        assert nx > recovery_floors.floor, f"grid point {b}: nxcorr {nx:.3f} against the source"
+
+
+@pytest.mark.parametrize("bad", [0, -1, 7.9, None])
+def test_survey_rejects_a_nonsense_maxcor_lbfgs(obs_direct, gauss_im, gauss_prior, bad):
+    # Bad values must raise before the survey changes any imager settings
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    with pytest.raises((ValueError, TypeError)):
+        run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior),
+                       weight_grid={"tv": np.array([1.0])}, maxit=3, maxcor_lbfgs=bad)
