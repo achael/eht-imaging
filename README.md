@@ -58,8 +58,10 @@ pip install pandas paramsurvey plotly
 
 ## JAX and GPU imaging
 
-The imager can also run on JAX (`use_jax=True`), on CPU or on NVIDIA GPUs. The GPU path pays off
-on large data sets (ALMA-sized, many frequencies); for EHT-sized data the CPU default is as fast.
+The imager can also use JAX, on the CPU or on NVIDIA GPUs. Call `eh.set_backend('jax')` first, which
+turns on the 64-bit floats the imager needs, then pass `use_jax=True`, or an optax optimizer such as
+`optimizer='optax-lbfgs'`, to `make_image`. The GPU only pays off for large data sets (ALMA-sized,
+many frequencies); for EHT-sized data the default CPU path is faster.
 
 ```bash
 pip install "ehtim[jax]"   # JAX on CPU
