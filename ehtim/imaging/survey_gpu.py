@@ -76,7 +76,7 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
     maxit = int(maxit if maxit is not None else imgr.maxit_next)
     gt, needs_ls = resolve_optax(
         optimizer, {"maxiter": maxit, "maxcor": int(maxcor_lbfgs), "maxls": MAXLS})
-    x0 = put(np.asarray(imgr._init_vec, float) if x0 is None else x0)
+    x0 = put(np.asarray(imgr._init_vec if x0 is None else x0, float))
     init_d = put(np.asarray(imgr._init_arr))
     which_solve, transforms = imgr._which_solve, imgr._config.transforms
 

@@ -133,6 +133,21 @@ def test_survey_float32_on_gpu_is_not_tf32(obs_direct, gauss_im, gauss_prior):
     assert np.all(rel < 2e-3), f"float32 and float64 images differ by {rel}"
 
 
+@pytest.mark.parametrize("ttype", ["direct", "nfft"])
+def test_survey_float32_x0_in_64bit_mode(ttype, obs_direct, obs_nfft, gauss_im, gauss_prior):
+    """In 64-bit mode a float32 x0 gives the same float64 images as its float64 copy."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    obs = obs_direct if ttype == "direct" else obs_nfft
+    imgr = _imager(obs, gauss_im, gauss_prior, ttype)
+    imgr.init_imager()
+    x32 = np.asarray(imgr._init_vec, np.float32)
+    grid = {"tv": np.array([10.0, 30.0])}
+    from_32 = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x32)[0]
+    from_64 = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x32.astype(np.float64))[0]
+    assert from_32.dtype == np.float64
+    np.testing.assert_array_equal(from_32, from_64)
+
+
 def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):
     from ehtim.imaging.survey_gpu import run_survey_gpu
     imgr = _imager(obs_direct, gauss_im, gauss_prior)
