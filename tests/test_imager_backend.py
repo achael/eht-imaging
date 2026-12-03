@@ -3363,6 +3363,16 @@ class TestPolChisqdataNaNRows:
         obs.data = data
         return obs
 
+    @pytest.fixture(scope="class")
+    def obs_all_missing(self, obs_pol_direct):
+        """The polarized test observation with RL, LR and RR missing on every row."""
+        obs = obs_pol_direct.switch_polrep("circ")
+        data = obs.data.copy()
+        for field in ("rlvis", "lrvis", "rrvis"):
+            data[field][:] = np.nan
+        obs.data = data
+        return obs
+
     # pvis and m are unpacked with conj=True, which lists each row twice
     @pytest.mark.parametrize("dtype, ndrop, conj", [
         ("pvis", N_CROSS, True), ("m", N_CROSS + N_PAR, True), ("vvis", N_PAR, False),
@@ -3385,6 +3395,32 @@ class TestPolChisqdataNaNRows:
         assert np.all(np.isfinite(data)) and np.all(np.isfinite(sigma))
         nuv = A.shape[0] if ttype == "direct" else len(A[0].uv)
         assert nuv == len(data)
+
+    @pytest.mark.parametrize("dtype", ["pvis", "m", "vvis"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_all_rows_missing_raises(self, obs_all_missing, gauss_im_pol, dtype, ttype):
+        """Each pol term, direct and nfft, raises an error naming the term when no rows are left."""
+        import ehtim.imaging.pol_imager_utils as pu
+        if ttype == "direct":
+            fn = getattr(pu, f"chisqdata_{dtype}")
+            args = (obs_all_missing, gauss_im_pol, np.ones(gauss_im_pol.imvec.size, dtype=bool))
+        else:
+            fn = getattr(pu, f"chisqdata_{dtype}_nfft")
+            args = (obs_all_missing, gauss_im_pol)
+        with pytest.raises(ValueError, match=f"^{dtype}: no data points left"):
+            fn(*args)
+
+    # The Imager builds its data here, and use_jax images from that same data
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_pol_imager_with_no_cross_hands_raises(self, obs_all_missing, gauss_im_pol, ttype):
+        """Setting up P imaging with every cross-hand missing raises an error naming the term."""
+        with pytest.raises(ValueError, match="^pvis: no data points left"):
+            eh.imager.Imager(
+                obs_all_missing, gauss_im_pol, prior_im=gauss_im_pol,
+                flux=gauss_im_pol.total_flux(),
+                data_term={"pvis": 1}, reg_term={"hw": 1},
+                ttype=ttype, pol="P", maxit=5,
+            )
 
     def test_clean_data_unchanged_and_silent(self, obs_pol_direct, gauss_im_pol):
         """Data with nothing missing passes through unchanged, with no warning."""

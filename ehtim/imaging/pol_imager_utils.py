@@ -1342,8 +1342,14 @@ def reggrad_vtv2(imarr, mask, **kwargs):
 # Chi^2 Data functions
 ##################################################################################################
 def _finite_rows(data_arr, dfield, sfield):
-    """Drop rows whose data or sigma is not finite, with a warning saying how many."""
+    """Drop rows whose data or sigma is not finite, with a warning saying how many.
+
+    Raises ValueError if no rows are left, since the data term would then have nothing to fit.
+    """
     keep = np.isfinite(data_arr[dfield]) & np.isfinite(data_arr[sfield])
+    if not np.any(keep):
+        raise ValueError(f"{dfield}: no data points left after dropping those with missing data or sigma; "
+                         f"remove {dfield!r} from the data terms")
     ndrop = len(keep) - np.count_nonzero(keep)
     if ndrop:
         warnings.warn(f"{dfield}: dropped {ndrop} of {len(keep)} data points with missing data or sigma",
