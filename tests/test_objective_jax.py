@@ -411,6 +411,16 @@ def test_objective_runs_on_gpu(imager, x0):
 
 @pytest.mark.gpu
 @requires_gpu
+def test_objective_built_for_cpu_stays_on_cpu(imager, x0):
+    # with a GPU present, an objective built for the CPU must not copy anything to the GPU
+    fun = _make_fun(imager, device=jax.devices("cpu")[0])
+    fun(x0)   # compile first
+    with jax.transfer_guard_host_to_device("disallow"):
+        fun(x0)
+
+
+@pytest.mark.gpu
+@requires_gpu
 def test_objective_gpu_cpu_parity(imager, x0):
     cpu, gpu = jax.devices("cpu")[0], jax.devices("gpu")[0]
     v_c, g_c = _make_fun(imager, device=cpu)(x0)

@@ -2081,8 +2081,7 @@ def _place_jax_arrays(data_tuples, priorvec, initvec, device=None):
                       stacklevel=3)
 
     def put(a):
-        a = jnp.asarray(a)
-        return jax.device_put(a, device) if device is not None else a
+        return jnp.asarray(a) if device is None else jax.device_put(a, device)
 
     # Each data tuple may hold a non-array entry (the nfft NFFTInfo); leave it be.
     data_d = {key: tuple(put(v) if hasattr(v, "shape") else v for v in val)
@@ -2136,10 +2135,10 @@ def make_objective_jax(initvec, config, which_solve, data_tuples, logfreqratio_l
     on-device optimizer.
 
     One thing to be clear about: "host" means scipy itself runs in Python and gets numpy back
-    each step, not that the math runs on the CPU. The objective and gradient still run on
-    whichever device jax is using (your GPU, if you have one); only the value and gradient get
-    copied back each step. To keep everything on the device with no copying in between, use an
-    optax optimizer, which calls make_value_and_grad_jax directly.
+    each step, not that the math runs on the CPU. The objective and gradient run on `device`,
+    or on jax's default device (your GPU, if you have one) when it is None; x is copied there
+    and the value and gradient copied back each step. To keep everything on the device with no
+    copying in between, use an optax optimizer, which calls make_value_and_grad_jax directly.
 
     Parameters
     ----------
@@ -2155,15 +2154,14 @@ def make_objective_jax(initvec, config, which_solve, data_tuples, logfreqratio_l
         gradient, ready for scipy.optimize.minimize(..., jac=True).
     """
     import jax
-    import jax.numpy as jnp
 
-    value_and_grad, _loss, _to_device = make_value_and_grad_jax(
+    value_and_grad, _loss, to_device = make_value_and_grad_jax(
         initvec, config, which_solve, data_tuples, logfreqratio_list, n_obs,
         dat_term, reg_term, priorvec, norm_reg, reg_params, embed_mask, device=device)
     value_and_grad = jax.jit(value_and_grad)
 
     def fun(x):
-        value, grad = value_and_grad(jnp.asarray(x))
+        value, grad = value_and_grad(to_device(x))
         return float(value), np.asarray(grad, dtype=np.float64)
 
     return fun
