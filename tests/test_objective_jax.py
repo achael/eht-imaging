@@ -214,6 +214,25 @@ def test_nufft2_backend_numpy_jax_equality():
     assert np.allclose(s_np * nfft_info.pulsefac, s_dft, rtol=1e-6, atol=1e-6)  # == DFT
 
 
+def test_nufft2_backend_under_vmap():
+    """vmap over the jax nfft transform and its gradient gives the same as one image at a time."""
+    npix, psize = 16, 200 * eh.RADPERUAS / 16
+    pulse = eh.observing.pulses.trianglePulse2D
+    rng = np.random.default_rng(2)
+    uv = rng.uniform(-2e9, 2e9, size=(40, 2))
+    nfft_info = NFFTInfo(npix, npix, psize, pulse, 1, 2, uv, eps=1e-12)
+    ims = jnp.asarray(rng.standard_normal((3, npix * npix)))
+
+    def power(im):
+        return jnp.sum(jnp.abs(nufft2_backend(im, nfft_info)) ** 2)
+
+    vis = jax.vmap(lambda im: nufft2_backend(im, nfft_info))(ims)
+    grads = jax.vmap(jax.grad(power))(ims)
+    for im, v, g in zip(ims, vis, grads):
+        np.testing.assert_allclose(v, nufft2_backend(im, nfft_info), rtol=1e-10, atol=1e-10)
+        np.testing.assert_allclose(g, jax.grad(power)(im), rtol=1e-10, atol=1e-10)
+
+
 # ============================== Polarization ==============================
 # Asymmetric image (off-center, elongated): symmetry would zero gradient components
 # and hide the pol-gradient bugs these tests guard.

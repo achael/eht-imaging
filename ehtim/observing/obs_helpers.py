@@ -1572,7 +1572,11 @@ def nufft2_backend(imvec, nfft_info):
             # jax_finufft's nufft2 transpose is wrong under shard_map, so its backward is
             # replaced by an explicit forward nufft1 (see make_sharded_value_and_grad).
             return transform(f_hat.astype(xp.result_type(f_hat, xp.complex64)))
-        from jax_finufft import nufft2
+        from jax_finufft import nufft2, ops
+        # jax-finufft 1.3.1 still reads batching.not_mapped, which newer jax removed (it was
+        # None). Put it back so vmap over nufft2 works until jax-finufft releases its fix.
+        if not hasattr(ops.batching, "not_mapped"):
+            ops.batching.not_mapped = None
         uvf = nfft_info.uv_finufft
         # complex128 in jax's 64-bit mode, complex64 in float32
         return nufft2(f_hat.astype(xp.result_type(f_hat, xp.complex64)), uvf[:, 0], uvf[:, 1],
