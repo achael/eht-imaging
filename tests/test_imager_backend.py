@@ -3345,8 +3345,8 @@ class TestPolChisqdataKwargs:
 class TestPolChisqdataNaNRows:
     """Pol data terms drop rows with missing data, like the Stokes I terms do.
 
-    Real data can lack cross-hand correlations on some rows (the CASA set of the
-    2017 M87 polarized release has NaN RL/LR on about a fifth of them).
+    Real data can lack cross-hand correlations on some rows, as in the CASA-calibrated
+    set of the 2017 M87 polarization release.
     """
 
     N_CROSS = 10  # rows with NaN RL/LR: pvis and m go missing

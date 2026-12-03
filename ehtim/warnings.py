@@ -84,9 +84,14 @@ class PolWeightingIgnoredWarning(UserWarning):
 
 
 class PolDataNaNWarning(UserWarning):
-    """Emitted when a polarimetric data term drops rows whose data or sigma is
-    not finite, for example rows with missing cross-hand correlations.
+    """Emitted when a polarimetric data term drops rows whose data or sigma is not finite.
 
-    The Stokes I terms already skip such rows; this makes the polarimetric
-    terms do the same and says how many rows were dropped.
+    Real data can lack some correlations on some rows, often the cross-hands (RL and LR),
+    which leaves pvis, m or vvis undefined there. These terms drop such rows, as the
+    Stokes-I vis and amp terms do through their SNR cut, and this warning says how many
+    data points were dropped. Suppressible:
+
+        warnings.filterwarnings(
+            'ignore', category=ehtim.warnings.PolDataNaNWarning
+        )
     """
