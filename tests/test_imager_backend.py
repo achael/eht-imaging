@@ -3351,15 +3351,19 @@ class TestPolChisqdataNaNRows:
 
     N_CROSS = 10  # rows with NaN RL/LR: pvis and m go missing
     N_PAR = 5     # further rows with NaN RR: vvis and m go missing
+    N_SIG = 3     # further rows with NaN RL/LR sigma but finite data: pvis and m go missing
 
     @pytest.fixture(scope="class")
     def obs_missing(self, obs_pol_direct):
-        """The polarized test observation with RL and LR missing on some rows and RR on others."""
+        """The polarized test observation with RL/LR missing on some rows, RR on others, and RL/LR sigma on a few."""
         obs = obs_pol_direct.switch_polrep("circ")
         data = obs.data.copy()
         data["rlvis"][:self.N_CROSS] = np.nan
         data["lrvis"][:self.N_CROSS] = np.nan
         data["rrvis"][self.N_CROSS:self.N_CROSS + self.N_PAR] = np.nan
+        sig_rows = slice(self.N_CROSS + self.N_PAR, self.N_CROSS + self.N_PAR + self.N_SIG)
+        data["rlsigma"][sig_rows] = np.nan
+        data["lrsigma"][sig_rows] = np.nan
         obs.data = data
         return obs
 
@@ -3375,7 +3379,7 @@ class TestPolChisqdataNaNRows:
 
     # pvis and m are unpacked with conj=True, which lists each row twice
     @pytest.mark.parametrize("dtype, ndrop, conj", [
-        ("pvis", N_CROSS, True), ("m", N_CROSS + N_PAR, True), ("vvis", N_PAR, False),
+        ("pvis", N_CROSS + N_SIG, True), ("m", N_CROSS + N_PAR + N_SIG, True), ("vvis", N_PAR, False),
     ])
     @pytest.mark.parametrize("ttype", ["direct", "nfft"])
     def test_drops_missing_rows(self, obs_missing, gauss_im_pol, dtype, ndrop, conj, ttype):
