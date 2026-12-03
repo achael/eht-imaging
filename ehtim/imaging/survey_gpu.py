@@ -104,11 +104,11 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
 
     The survey runs in float64 when jax's 64-bit mode is on, as after ``eh.set_backend('jax')``,
     and in float32 otherwise. float32 is much faster on GPUs with slow float64, which includes
-    most workstation cards. It gives about the same images, except at weakly regularized grid
-    points, where even two float64 optimizers give different images. To run in float32 after
-    turning 64-bit mode on, call ``jax.config.update('jax_enable_x64', False)`` first. Matrix
-    products run in full float32, not in the faster but less precise TF32 that jax uses by
-    default on recent NVIDIA GPUs.
+    most workstation cards. The two give about the same images at grid points where the
+    optimizer has converged; points that have not converged can come out differently. To run
+    in float32 after turning 64-bit mode on, call ``jax.config.update('jax_enable_x64', False)``
+    first. Matrix products run in full float32, not in the faster but less precise TF32 that
+    jax uses by default on recent NVIDIA GPUs.
 
     Parameters
     ----------
