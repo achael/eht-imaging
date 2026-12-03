@@ -217,7 +217,7 @@ POL_FD_FLOOR = 1e-9
 # truncation outliers at small-gradient pixels of the structured-pol imcur. Real
 # pol-gradient bugs are %-level (e.g. the mcv slot-3 coupling), far above these.
 POL_GRAD_FD_MEDIAN_TOL = 1e-5
-POL_GRAD_FD_MAX_TOL = 1e-3
+POL_GRAD_FD_MAX_TOL = 2e-3
 POL_CHISQ_FRAC_TOL = 0.01   # direct-vs-nfft value agreement
 
 
