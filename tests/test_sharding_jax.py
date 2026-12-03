@@ -15,7 +15,8 @@ import pytest
 import ehtim as eh
 from ehtim.imaging.imager_backend import make_value_and_grad_jax
 
-pytestmark = [pytest.mark.jax, pytest.mark.gpu]
+# Only tests with requires_2gpu are marked `gpu`, so the CPU stacking tests below still run
+pytestmark = pytest.mark.jax
 
 jax = pytest.importorskip("jax")
 pytest.importorskip("optax")
@@ -24,7 +25,10 @@ try:
     _N_GPU = len(jax.devices("gpu"))
 except RuntimeError:
     _N_GPU = 0
-requires_2gpu = pytest.mark.skipif(_N_GPU < 2, reason="needs >= 2 GPUs")
+def requires_2gpu(fn):
+    """Mark a test as needing at least 2 GPUs."""
+    return pytest.mark.gpu(
+        pytest.mark.skipif(_N_GPU < 2, reason="needs >= 2 GPUs")(fn))
 
 ARRAY_PATH = os.path.join(os.path.dirname(__file__), "..", "arrays", "EHT2017.txt")
 VALUE_RTOL = 1e-9
@@ -103,8 +107,11 @@ def test_sharded_make_image_recovers(obs_direct, gauss_im, flat_prior, recovery_
     assert _nxcorr(out.imvec, gauss_im.imvec) > recovery_floors.floor
 
 
+# On 2 devices nchan=3 is padded to 4 channels, which tests the padding; nchan=2 is not padded
 @requires_2gpu
-def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im):
+@pytest.mark.parametrize("freqs", [(220e9, 240e9), (220e9, 230e9, 240e9)],
+                         ids=["nchan2-unpadded", "nchan3-padded"])
+def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im, freqs):
     # multifrequency: shard the channel axis (channel count padded to the mesh
     # size with a validity mask). Must match single-device + numpy bit-for-bit.
     from ehtim.imaging.sharding import build_mesh, make_sharded_value_and_grad
@@ -112,7 +119,7 @@ def test_frequency_sharded_matches_single_and_numpy(eht_array, gauss_im):
     prior = im.blur_circ(40 * eh.RADPERUAS)
     obslist = [im.get_image_mf(nu).observe(eht_array, 5, 600, 0, 24, 4e9, ampcal=True,
                                            phasecal=True, ttype="direct", add_th_noise=True, seed=42)
-               for nu in (220e9, 240e9)]
+               for nu in freqs]
     imgr = eh.imager.Imager(obslist, prior, prior_im=prior, flux=im.total_flux(),
                             data_term={"vis": 1}, reg_term={"simple": 1, "tv": 1},
                             ttype="direct", pol="I", mf=True, mf_order=1, maxit=100, epsilon_tv=EPSILON_TV)
@@ -236,3 +243,109 @@ def test_shard_with_backtracking_does_not_warn(obs_direct, gauss_im, gauss_prior
         except Exception:
             pass
     assert [w for w in rec if issubclass(w.category, ehw.ShardedLineSearchWarning)] == []
+
+
+# ---------------------------------------------------------------------------
+# Channel stacking (runs on CPU)
+# ---------------------------------------------------------------------------
+
+
+def _naive_host_stack(per, nf_pad, fill):
+    """Stack the channels on the host with numpy, as a reference for the values."""
+    first = np.asarray(per[0])
+    out = np.full((nf_pad,) + first.shape, fill, dtype=first.dtype)
+    for i, a in enumerate(per):
+        out[i] = np.asarray(a)
+    return out
+
+
+@pytest.mark.parametrize("fill", [0, 1])
+@pytest.mark.parametrize("n_real,nf_pad", [(3, 4), (5, 8), (4, 4)])
+def test_stack_channels_matches_the_host_stack(n_real, nf_pad, fill):
+    from jax.sharding import SingleDeviceSharding
+
+    from ehtim.imaging.sharding import stack_channels_on_device
+    rng = np.random.default_rng(0)
+    per = [rng.standard_normal((7, 5)) for _ in range(n_real)]
+    got = stack_channels_on_device(per, nf_pad, SingleDeviceSharding(jax.devices()[0]), fill)
+    assert np.array_equal(np.asarray(got), _naive_host_stack(per, nf_pad, fill))
+
+
+def test_stack_channels_preserves_dtype_and_shape():
+    from jax.sharding import SingleDeviceSharding
+
+    from ehtim.imaging.sharding import stack_channels_on_device
+    per = [np.ones((3, 2), dtype=np.complex128) for _ in range(2)]
+    got = stack_channels_on_device(per, 4, SingleDeviceSharding(jax.devices()[0]), 0)
+    assert got.shape == (4, 3, 2)
+    assert np.asarray(got).dtype == np.complex128
+
+
+@pytest.mark.parametrize("ndev,n_real,nf_pad", [(4, 4, 4), (4, 3, 4), (4, 6, 8), (2, 3, 4)])
+def test_stack_channels_matches_the_host_stack_across_a_real_mesh(ndev, n_real, nf_pad):
+    """Check the values on a mesh of several CPU devices.
+
+    A single device gets the whole axis in one shard, which would hide indexing bugs.
+    """
+    import subprocess
+    import sys
+    import textwrap
+    code = textwrap.dedent(f"""
+        import os
+        os.environ["XLA_FLAGS"] = "--xla_force_host_platform_device_count={ndev}"
+        import numpy as np, jax
+        jax.config.update("jax_enable_x64", True)
+        from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
+        from ehtim.imaging.sharding import stack_channels_on_device
+        rng = np.random.default_rng(0)
+        per = [rng.standard_normal((3, 5)) + 1j*rng.standard_normal((3, 5))
+               for _ in range({n_real})]
+        mesh = Mesh(np.array(jax.devices("cpu")[:{ndev}]), ("shard",))
+        sh = NamedSharding(mesh, P("shard", None, None))
+        for fill in (0, 1):
+            got = np.asarray(stack_channels_on_device(per, {nf_pad}, sh, fill))
+            ref = np.full(({nf_pad}, 3, 5), fill, dtype=per[0].dtype)
+            for i, a in enumerate(per):
+                ref[i] = a
+            assert np.array_equal(got, ref), f"mismatch at fill={{fill}}"
+        print("RESULT ok", len(jax.devices("cpu")))
+    """)
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    line = [x for x in r.stdout.splitlines() if x.startswith("RESULT")]
+    assert line, f"subprocess failed:\n{r.stderr[-1200:]}"
+    assert int(line[0].split()[-1]) >= ndev
+
+
+@requires_2gpu
+def test_stack_channels_does_not_spike_one_device():
+    """The per-shard build lowers peak memory on device 0."""
+    import jax.numpy as jnp
+    from jax.sharding import Mesh, NamedSharding
+    from jax.sharding import PartitionSpec as P
+
+    from ehtim.imaging.sharding import stack_channels_on_device
+    devs = jax.devices("gpu")[:2]
+    mesh = Mesh(np.array(devs), ("shard",))
+    sh = NamedSharding(mesh, P("shard", None, None))
+    n, nvis, npix = 4, 1500, 4096
+    per = [np.ones((nvis, npix), dtype=np.complex128) for _ in range(n)]
+    share = n * nvis * npix * 16 / len(devs)
+
+    def peak_after(build):
+        for d in devs:
+            d.memory_stats()  # initialize the stats before measuring
+        out = build()
+        out.block_until_ready()
+        pk = devs[0].memory_stats()["peak_bytes_in_use"]
+        del out
+        return pk
+
+    new = peak_after(lambda: stack_channels_on_device(per, n, sh, 0))
+    naive_stack = np.stack(per)
+    old = peak_after(lambda: jax.device_put(jnp.asarray(naive_stack), sh))
+    assert old > 1.5 * share, (
+        f"expected the naive build to overshoot device 0's {share/2**20:.0f} MiB "
+        f"share; got {old/2**20:.0f} MiB, so this test no longer measures anything")
+    assert new < 0.7 * old, (
+        f"device 0 peak: naive {old/2**20:.0f} MiB, sharded build "
+        f"{new/2**20:.0f} MiB ({new/old:.2f}x)")
