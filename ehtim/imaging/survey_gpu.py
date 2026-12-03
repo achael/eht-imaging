@@ -49,7 +49,6 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
     fields prefixed `rp_`), `chisqs` the per-term reduced chi^2 of each reconstruction.
     """
     import jax
-    import jax.numpy as jnp
 
     base_dat, base_reg = imgr.dat_term_next, imgr.reg_term_next
     names = list(weight_grid) + [("rp", f) for f in regparam_grid]
@@ -58,19 +57,20 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
     n_batch = flat[0].size if flat else 1
     swept = dict(zip(names, flat))
 
-    def col(name, fixed):                    # length-B column: swept values or the fixed weight
-        return jnp.asarray(swept[name] if name in swept else np.full(n_batch, fixed))
-
-    hparams = {
-        "dat_term": {d: col(d, base_dat[d]) for d in base_dat},
-        "reg_term": {r: col(r, base_reg[r]) for r in base_reg},
-        "reg_params": {f: jnp.asarray(swept[("rp", f)]) for f in regparam_grid},
-    }
-
     vg, loss, put, chisq_dict = make_survey_value_and_grad(
         imgr._init_arr, imgr._config, imgr._which_solve, imgr._data_tuples,
         imgr._logfreqratio_list, len(imgr.obslist_next), imgr._prior_arr, imgr.norm_reg,
         imgr._regparams(), imgr._embed_mask, device=device)
+
+    # the grid is the only argument of the jitted survey, so its device is where the survey runs
+    def col(name, fixed):                    # length-B column: swept values or the fixed weight
+        return put(swept[name] if name in swept else np.full(n_batch, fixed))
+
+    hparams = {
+        "dat_term": {d: col(d, base_dat[d]) for d in base_dat},
+        "reg_term": {r: col(r, base_reg[r]) for r in base_reg},
+        "reg_params": {f: put(swept[("rp", f)]) for f in regparam_grid},
+    }
 
     maxit = int(maxit if maxit is not None else imgr.maxit_next)
     gt, needs_ls = resolve_optax(optimizer, {"maxiter": maxit, "maxcor": NHIST, "maxls": MAXLS})
