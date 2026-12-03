@@ -181,6 +181,19 @@ def test_objective_traces_once_across_x(imager, x0):
     assert traces["n"] == 1
 
 
+def test_objective_warns_when_64bit_mode_is_off(obs_direct, gauss_im, gauss_prior):
+    """The single-image jax objective warns when jax's 64-bit mode is off."""
+    imgr = eh.imager.Imager(obs_direct, gauss_prior, prior_im=gauss_prior, flux=gauss_im.total_flux(),
+                            data_term={"vis": 1}, reg_term={"simple": 1}, ttype="direct", pol="I")
+    imgr.init_imager()
+    jax.config.update("jax_enable_x64", False)
+    try:
+        with pytest.warns(UserWarning, match="x64 is disabled"):
+            _make_fun(imgr)
+    finally:
+        jax.config.update("jax_enable_x64", True)
+
+
 # ============================== nufft2_backend equality ==============================
 def test_nufft2_backend_numpy_jax_equality():
     # nufft2_backend dispatches finufft (numpy) vs jax_finufft (jax); the two must agree,

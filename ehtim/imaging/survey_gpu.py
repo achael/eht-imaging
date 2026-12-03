@@ -100,6 +100,12 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     Single observation only, and jax-supported transforms and data terms only: raises
     ValueError otherwise.
 
+    The survey runs in float64 when jax's 64-bit mode is on, as after ``eh.set_backend('jax')``,
+    and in float32 otherwise. float32 is much faster on GPUs with slow float64, which includes
+    most workstation cards. It gives about the same images, except at weakly regularized grid
+    points, where even two float64 optimizers give different images. To run in float32 after
+    turning 64-bit mode on, call ``jax.config.update('jax_enable_x64', False)`` first.
+
     Parameters
     ----------
     imgr : ehtim.imager.Imager

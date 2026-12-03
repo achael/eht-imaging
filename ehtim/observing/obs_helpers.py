@@ -1571,10 +1571,11 @@ def nufft2_backend(imvec, nfft_info):
             # multi-GPU: imaging.sharding injects a custom_vjp sharded transform here --
             # jax_finufft's nufft2 transpose is wrong under shard_map, so its backward is
             # replaced by an explicit forward nufft1 (see make_sharded_value_and_grad).
-            return transform(f_hat.astype(xp.complex128))
+            return transform(f_hat.astype(xp.result_type(f_hat, xp.complex64)))
         from jax_finufft import nufft2
         uvf = nfft_info.uv_finufft
-        return nufft2(f_hat.astype(xp.complex128), uvf[:, 0], uvf[:, 1],
+        # complex128 in jax's 64-bit mode, complex64 in float32
+        return nufft2(f_hat.astype(xp.result_type(f_hat, xp.complex64)), uvf[:, 0], uvf[:, 1],
                       iflag=-1, eps=nfft_info.eps)
 
 

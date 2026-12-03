@@ -2104,17 +2104,10 @@ def _place_jax_arrays(data_tuples, priorvec, initvec, device=None):
     """Device-place the captured arrays once for a jax objective.
 
     Returns (data_d, prior_d, init_d, put); `put` places a host array onto the chosen device
-    like the captured ones. Warns if x64 is off -- in float32 the gradient is only ~1e-3
-    accurate (and the nfft tolerance clamps), so we warn rather than return a bad gradient.
+    like the captured ones.
     """
     import jax
     import jax.numpy as jnp
-
-    if not jax.config.read("jax_enable_x64"):
-        warnings.warn("jax x64 is disabled -- the objective runs in float32 and "
-                      "gradients will be inaccurate. Set "
-                      "jax.config.update('jax_enable_x64', True) before imaging.",
-                      stacklevel=3)
 
     def put(a):
         a = jnp.asarray(a)
@@ -2148,8 +2141,21 @@ def _prepare_jax_loss(initvec, config, which_solve, data_tuples, logfreqratio_li
         loss(x) -> scalar objective, with the data and image arrays already on the device.
     to_device : callable
         Places a host x0 on the same device as those arrays.
+
+    Warns
+    -----
+    UserWarning
+        If jax's 64-bit mode is off, since the gradient is then only accurate to about 1e-3.
+        Surveys do not warn, since float32 is fine for them (see `run_survey_gpu`).
     """
+    import jax
+
     check_jax_supported(config.ttype, dat_term)
+    if not jax.config.read("jax_enable_x64"):
+        warnings.warn("jax x64 is disabled -- the objective runs in float32 and "
+                      "gradients will be inaccurate. Set "
+                      "jax.config.update('jax_enable_x64', True) before imaging.",
+                      stacklevel=2)
     data_d, prior_d, init_d, put = _place_jax_arrays(data_tuples, priorvec, initvec, device)
 
     def loss(x):

@@ -5,6 +5,8 @@ must equal running each grid point on its own, and the prior-FWHM / systematic-n
 must broadcast over the scalar sub-grid and restore the imager. Runnable on CPU (no GPU needed)
 -- the vmap over the hyperparameter grid is the thing under test.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -16,10 +18,10 @@ jax = pytest.importorskip("jax")
 pytest.importorskip("optax")
 
 
-def _imager(obs, gauss_im, prior):
+def _imager(obs, gauss_im, prior, ttype="direct"):
     return eh.imager.Imager(obs, prior, prior_im=prior, flux=gauss_im.total_flux(),
                             data_term={"vis": 1}, reg_term={"simple": 1, "tv": 1},
-                            ttype="direct", maxit=20, epsilon_tv=1e-10)
+                            ttype=ttype, maxit=20, epsilon_tv=1e-10)
 
 
 def test_survey_objective_matches_fixed_weights(obs_direct, gauss_im, gauss_prior):
@@ -79,6 +81,30 @@ def test_survey_batch_matches_single(obs_direct, gauss_im, gauss_prior):
                             weight_grid={"tv": np.array([tv])}, maxit=15)
         assert np.allclose(imgs[b], i1[0], rtol=1e-6, atol=1e-8)
         assert np.allclose(objs[b], o1[0], rtol=1e-6)
+
+
+@pytest.mark.parametrize("ttype", ["direct", "nfft"])
+def test_survey_float32(ttype, obs_direct, obs_nfft, gauss_im, gauss_prior):
+    """With jax's 64-bit mode off, the survey runs in float32 without x64 warnings and matches float64."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    obs = obs_direct if ttype == "direct" else obs_nfft
+    grid = {"tv": np.array([10.0, 30.0])}   # well regularized, so both precisions should agree closely
+
+    def run():
+        return run_survey_gpu(_imager(obs, gauss_im, gauss_prior, ttype), weight_grid=grid, maxit=20)[0]
+
+    im64 = run()
+    jax.config.update("jax_enable_x64", False)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            im32 = run()
+    finally:
+        jax.config.update("jax_enable_x64", True)
+    assert not [str(w.message) for w in caught if "x64" in str(w.message)]
+    assert im32.dtype == np.float32
+    rel = np.linalg.norm(im32 - im64, axis=1) / np.linalg.norm(im64, axis=1)
+    assert np.all(rel < 1e-2), f"float32 and float64 images differ by {rel}"
 
 
 def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):
