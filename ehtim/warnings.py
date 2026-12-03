@@ -86,8 +86,9 @@ class PolWeightingIgnoredWarning(UserWarning):
 class PolDataNaNWarning(UserWarning):
     """Emitted when a polarimetric data term drops rows whose data or sigma is not finite.
 
-    Real data can lack some correlations on some rows, often the cross-hands (RL and LR),
-    which leaves pvis, m or vvis undefined there. These terms drop such rows, as the
+    Real data can lack some correlations on some rows, often the cross-hands (RL and LR).
+    A missing cross-hand leaves pvis and m undefined there, and a missing parallel hand
+    (RR or LL) leaves m and vvis undefined. These terms drop such rows, as the
     Stokes-I vis and amp terms do through their SNR cut, and this warning says how many
     data points were dropped. Suppressible:
 
