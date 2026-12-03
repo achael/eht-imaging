@@ -75,6 +75,8 @@ jax-finufft described in `tutorials/ehtim_tutorial_jax.ipynb`.
 ## Documentation and Tutorials
 Documentation is  [here](https://achael.github.io/eht-imaging).
 
+Changes in each release are listed in the [changelog](https://github.com/achael/eht-imaging/blob/main/CHANGELOG.md).
+
 Tutorial notebooks are in the [tutorials](https://github.com/achael/eht-imaging/tree/main/tutorials) folder; start with `ehtim_tutorial1.ipynb`.
 
 [Slides](https://docs.google.com/presentation/d/1A0y9omYI2ueSUa6_t5reylBhw6eiLwjqDzw-HUOk8Ac/edit?usp=sharing) for the included tutorial walk through the basic steps of reconstructing EHT images with the code
