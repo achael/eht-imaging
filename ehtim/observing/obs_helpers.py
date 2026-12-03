@@ -1575,8 +1575,8 @@ def nufft2_backend(imvec, nfft_info):
             # replaced by an explicit forward nufft1 (see make_sharded_value_and_grad).
             return transform(f_hat)
         from jax_finufft import nufft2, ops
-        # jax-finufft 1.3.1 still reads batching.not_mapped, which newer jax removed (it was
-        # None). Put it back so vmap over nufft2 works until jax-finufft releases its fix.
+        # jax-finufft's vmap rule reads batching.not_mapped, which jax 0.10.2 and later lack;
+        # set it to None, jax's marker for an unmapped axis, so vmap over nufft2 works.
         if not hasattr(ops.batching, "not_mapped"):
             ops.batching.not_mapped = None
         uvf = nfft_info.uv_finufft
