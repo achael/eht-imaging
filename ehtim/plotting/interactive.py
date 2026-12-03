@@ -1866,9 +1866,9 @@ def dashboard(
     nvec : int
         Approximate number of tick samples across the image (default 20).
     pcut, mcut : float
-        Tick gating: keep pixels where I > pcut · Imax AND |P|/I > mcut.
+        Tick gating: keep pixels where I > pcut · Imax AND ``|P|/I`` > mcut.
     vec_cfun : bool
-        Colour ticks by |m| via a small marker overlay with a side colorbar.
+        Colour ticks by ``|m|`` via a small marker overlay with a side colorbar.
     triangle : (s1, s2, s3) or None
         If provided, the cphase products show *only* this triangle.
         None (default) shows all triangles overlaid, each in a palette
