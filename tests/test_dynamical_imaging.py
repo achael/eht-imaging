@@ -204,7 +204,7 @@ class TestContPlotter:
 
 
 class _StopAtMinimize(Exception):
-    pass
+    """Raised by the stub minimize, to stop the imager once it has built its objective."""
 
 
 @pytest.fixture
@@ -225,6 +225,7 @@ class TestDynamicalImagers:
 
     def test_minimal_runs_with_default_data_terms(self, obs_direct, gauss_prior,
                                                   captured_objective):
+        """dynamical_imaging_minimal builds a finite objective with its default data terms."""
         with pytest.raises(_StopAtMinimize):
             di.dynamical_imaging_minimal([obs_direct, obs_direct],
                                          [gauss_prior, gauss_prior], gauss_prior,
@@ -233,6 +234,7 @@ class TestDynamicalImagers:
 
     def test_multifreq_runs_with_default_data_terms(self, obs_direct, gauss_prior,
                                                     captured_objective):
+        """multifreq_dynamical_imaging builds a finite objective with its default data terms."""
         with pytest.raises(_StopAtMinimize):
             di.multifreq_dynamical_imaging([[obs_direct, obs_direct]] * 2,
                                            [[gauss_prior, gauss_prior]] * 2,

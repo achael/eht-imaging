@@ -1529,6 +1529,7 @@ class TestPlottingWithDterms:
 
     def test_plot_gains_default_ranges_use_times_and_gains_separately(
             self, obs_direct, constant_gain_caltable_factory):
+        """plot_gains takes its default axis ranges from the times and the gains separately."""
         import matplotlib.pyplot as plt
 
         ct = constant_gain_caltable_factory(CONST_REAL_GAIN)

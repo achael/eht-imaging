@@ -191,6 +191,7 @@ def test_sample_1model_lin_matches_circ_via_pol_conventions(
 @pytest.mark.xfail(reason="simulating linear-feed observations is not supported yet",
                    raises=NotImplementedError, strict=True)
 def test_observe_same_nonoise_produces_lin_obsdata(polarized_gauss_params, uv_grid):
+    """Simulating a linear-feed observation should give linear-basis data; not supported yet."""
     mt, params = polarized_gauss_params
     mod = eh.model.Model(ra=0, dec=0)
     mod = mod.add_circ_gauss(F0=params["F0"], FWHM=params["FWHM"],
