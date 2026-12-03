@@ -233,6 +233,19 @@ def test_nufft2_backend_under_vmap():
         np.testing.assert_allclose(g, jax.grad(power)(im), rtol=1e-10, atol=1e-10)
 
 
+def test_nufft2_backend_float32_image_in_64bit_mode():
+    """In 64-bit mode a float32 image gives the same complex128 visibilities as its float64 copy."""
+    npix, psize = 16, 200 * eh.RADPERUAS / 16
+    pulse = eh.observing.pulses.trianglePulse2D
+    rng = np.random.default_rng(3)
+    uv = rng.uniform(-2e9, 2e9, size=(40, 2))
+    nfft_info = NFFTInfo(npix, npix, psize, pulse, 1, 2, uv, eps=1e-12)
+    im32 = jnp.asarray(rng.standard_normal(npix * npix), dtype=jnp.float32)
+    vis = nufft2_backend(im32, nfft_info)
+    assert vis.dtype == jnp.complex128
+    np.testing.assert_array_equal(vis, nufft2_backend(im32.astype(jnp.float64), nfft_info))
+
+
 # ============================== Polarization ==============================
 # Asymmetric image (off-center, elongated): symmetry would zero gradient components
 # and hide the pol-gradient bugs these tests guard.
