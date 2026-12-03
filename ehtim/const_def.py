@@ -96,8 +96,8 @@ FFT_INTERP_DEFAULT = 3
 NFFT_EPS_DEFAULT = 1e-6
 
 # Threads finufft may use per transform. 0 picks a count from the transform size: one
-# thread for small transforms like EHT images, more for large ones. Set this rather
-# than OMP_NUM_THREADS, which OpenBLAS shares.
+# thread for small transforms like EHT images, more for large ones. OMP_NUM_THREADS does
+# not change it; pass nfft_nthreads to the Imager instead.
 NFFT_NTHREADS_DEFAULT = 0
 
 # Warn when one direct data term holds more than this many GB of dense operators.

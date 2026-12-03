@@ -1486,7 +1486,8 @@ def finufft_nthreads(xdim, ydim, npts):
     """Return a finufft thread count for a transform of this size.
 
     Small transforms, such as EHT-sized images, run fastest on one thread. Larger ones get
-    one thread per NFFT_WORK_PER_THREAD of work, up to the number of available cores.
+    one thread per NFFT_WORK_PER_THREAD of work (points plus upsampled grid cells), up to
+    the number of available cores.
 
     Parameters
     ----------
@@ -1500,7 +1501,7 @@ def finufft_nthreads(xdim, ydim, npts):
     int
         Number of threads, at least 1.
     """
-    work = npts + 4 * xdim * ydim     # finufft upsamples each image axis by 2
+    work = npts + 4 * xdim * ydim     # grid counted at 2x per axis, finufft's largest upsampling
     try:
         ncores = len(os.sched_getaffinity(0))
     except AttributeError:            # not available on macOS
@@ -1553,8 +1554,9 @@ class NFFTInfo:
 
     eps is the requested relative accuracy of the NFFT.
 
-    nthreads is the thread count finufft may use per transform, 0 meaning one
-    chosen from the transform size. Prefer it to OMP_NUM_THREADS, which OpenBLAS shares.
+    nthreads is the number of threads finufft may use per transform; 0 chooses it from
+    the transform size. OMP_NUM_THREADS does not change it. Only these finufft plans use
+    it; the jax path does not.
 
     npad and p_rad are accepted for backwards compatibility with the
     old pynfft.NFFT implementation but are unused under finufft, which
