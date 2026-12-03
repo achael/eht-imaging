@@ -583,12 +583,20 @@ class Caltable:
 
            With apply_dterms=True the gains and then the leakage are removed, inverting
            J = G(I+D) for each station. Each site's D-term table is interpolated on its own
-           time axis, a one-row table holds for the whole track, and a site without a table
+           time axis and holds its end values outside it (extrapolate only applies to the
+           gains); a one-row table holds for the whole track, and a site without a table
            uses its value in the caltable's tarr. On frcal=True data the D-terms are rotated
            by twice the field rotation angle first, as in apply_jones_inverse; this is only
-           supported for circular feeds. The corrected slots mix, so a missing slot leaves
-           the whole row NaN, and the sigmas are propagated through |J^-1| assuming the four
-           slots have independent errors. The output has dcal=True.
+           supported for circular feeds. The sigmas are propagated through |J^-1| assuming
+           the four slots have independent errors. The output has dcal=True.
+
+           Missing values are treated as zero. Each corrected value also needs the other
+           value in its row and column of the coherency matrix, which leak into it at the
+           D-term level; when that neighbour is large and missing, the value is set to NaN.
+           On a same-feed baseline the large ones are the parallel hands: without cross-hands
+           RR and LL are still corrected, while RL and LR need both RR and LL. On a
+           circular-linear baseline all four are large, so RX needs RY and LX. applycal
+           warns with the number of rows with missing values and of values lost.
 
            Args:
                obs (Obsdata): The observation  with data to be calibrated
@@ -689,8 +697,7 @@ class Caltable:
                 else:  # no D-term table: the tarr value holds for the whole track
                     time_mjd = [0.0]
                     dvals = ([row['d_p1']], [row['d_p2']])
-                dinterp[site] = [_track_interp1d(time_mjd, d, kind=interp, fill_value=fill_value,
-                                                 bounds_error=False) for d in dvals]
+                dinterp[site] = [_track_interp1d(time_mjd, d, interp) for d in dvals]
 
             # the obs tarr D-terms are not used; say so when they differ from the applied ones
             ignored = []
@@ -722,6 +729,7 @@ class Caltable:
         # p1/p2 are each station's own feeds in every polrep, so one formula covers all
         bllist = obs.bllist()
         datatable = []
+        n_partial = n_lost = 0
         for bl_obs in bllist:
             t1 = bl_obs['t1'][0]
             t2 = bl_obs['t2'][0]
@@ -747,8 +755,15 @@ class Caltable:
                 p1scale2 = p2scale2
 
             if apply_dterms:
-                datatable.append(_remove_jones(obs, bl_obs, time_mjd, dinterp,
-                                               (p1scale1, p2scale1), (p1scale2, p2scale2)))
+                corrected = _remove_jones(obs, bl_obs, time_mjd, dinterp,
+                                          (p1scale1, p2scale1), (p1scale2, p2scale2))
+                slots = ('p1p1', 'p1p2', 'p2p1', 'p2p2')
+                missing = np.array([np.isnan(bl_obs[s + 'vis']) | np.isnan(bl_obs[s + 'sigma'])
+                                    for s in slots])
+                n_partial += np.count_nonzero(missing.any(0) & ~missing.all(0))
+                n_lost += np.count_nonzero(~missing & np.isnan([corrected[s + 'vis']
+                                                                for s in slots]))
+                datatable.append(corrected)
                 continue
 
             p1p1scale = p1scale1 * p1scale2.conj()
@@ -767,6 +782,13 @@ class Caltable:
             bl_obs['p2p1sigma'] = bl_obs['p2p1sigma'] * np.abs(p2p1scale)
 
             datatable.append(bl_obs)
+
+        if n_partial:
+            warnings.warn(
+                f"applycal: {n_partial} of {len(obs.data)} rows have some correlations missing. "
+                "Their leakage was removed treating the missing values as zero; "
+                f"{n_lost} values with a large missing value leaking into them are now NaN.",
+                MixedPolConventionWarning, stacklevel=2)
 
         if len(datatable):
             datatable = np.hstack(datatable)
@@ -1222,7 +1244,7 @@ def make_caltable(obs, gains, sites, times):
 
 def relaxed_interp1d(x, y, **kwargs):
     # a single row becomes a flat segment of half-width 0.5 in the units of x;
-    # D-terms use _track_interp1d instead, where one row holds for all time
+    # D-terms use _track_interp1d instead, which holds the end values for all time
     try:
         len(x)
     except TypeError:
@@ -1234,12 +1256,18 @@ def relaxed_interp1d(x, y, **kwargs):
     return scipy.interpolate.interp1d(x, y, **kwargs)
 
 
-def _track_interp1d(x, y, **kwargs):
-    """Like relaxed_interp1d, but a single row is constant over the whole track."""
+def _track_interp1d(x, y, kind):
+    """Interpolate D-terms over the track, holding the end values outside the table.
+
+    A single row is constant over the whole track.
+    """
     if len(x) == 1:
         value = complex(y[0])
         return lambda t: np.full(np.shape(t), value, dtype=complex)
-    return relaxed_interp1d(x, y, **kwargs)
+    order = np.argsort(x)
+    x, y = np.asarray(x)[order], np.asarray(y)[order]
+    return scipy.interpolate.interp1d(x, y, kind=kind, bounds_error=False,
+                                      fill_value=(y[0], y[-1]))
 
 
 def _remove_jones(obs, bl_obs, time_mjd, dinterp, scales1, scales2):
@@ -1247,10 +1275,11 @@ def _remove_jones(obs, bl_obs, time_mjd, dinterp, scales1, scales2):
     if obs.frcal:
         ang = obs.unpack_dat(bl_obs, ['el1', 'el2', 'par_ang1', 'par_ang2'], ang_unit='rad')
 
-    jinv = []
+    jinv, feeds = [], []
     for k, scales in ((1, scales1), (2, scales2)):
         site = bl_obs[f't{k}'][0]
         row = obs.tarr[obs.tkey[site]]
+        feeds.append(row['feed_type'])
         fr_d = 0.0
         if obs.frcal:  # field rotation is already out, so the leakage is rotated by twice its angle
             fr_d = 2.0 * (row['fr_elev'] * ang[f'el{k}'] + row['fr_par'] * ang[f'par_ang{k}']
@@ -1265,9 +1294,20 @@ def _remove_jones(obs, bl_obs, time_mjd, dinterp, scales1, scales2):
     slots = [['p1p1', 'p1p2'], ['p2p1', 'p2p2']]
     vis = np.stack([np.stack([bl_obs[s + 'vis'] for s in r], -1) for r in slots], -2)
     var = np.stack([np.stack([bl_obs[s + 'sigma']**2 for s in r], -1) for r in slots], -2)
-    vis = j1inv @ vis @ j2inv_h
+
+    # Missing values count as zero. To first order a corrected value also needs the other
+    # value in its row and in its column, leaking in at the D-term level; that only matters
+    # when the neighbour is large: the parallel hands on a same-feed baseline, every value
+    # on a circular-linear one. Values missing such a neighbour are set to NaN.
+    have = np.isfinite(vis) & np.isfinite(var)
+    vis, var = np.where(have, vis, 0), np.where(have, var, 0)
+    big = np.eye(2, dtype=bool) if feeds[0] == feeds[1] else np.ones((2, 2), dtype=bool)
+    need = have | ~big
+    keep = have & need[:, ::-1, :] & need[:, :, ::-1]
+
+    vis = np.where(keep, j1inv @ vis @ j2inv_h, np.nan)
     # each corrected slot sums all four, weighted by |J1^-1|^2 and |J2^-1|^2
-    var = np.abs(j1inv)**2 @ var @ np.abs(j2inv_h)**2
+    var = np.where(keep, np.abs(j1inv)**2 @ var @ np.abs(j2inv_h)**2, np.nan)
 
     bl_obs = bl_obs.copy()
     for i in range(2):

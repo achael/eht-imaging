@@ -2386,6 +2386,27 @@ class TestApplycalDterms:
         assert not np.any(np.isnan(out.data['p1p1vis']))
         np.testing.assert_array_equal(_sorted(out.data), _sorted(near.data))
 
+    @pytest.mark.parametrize('extrapolate', [None, True])
+    def test_multi_row_table_holds_end_values(self, obs_pol_direct, extrapolate):
+        """Outside a table that covers only the middle of the track, its end rows apply."""
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=False)
+        sites = obs.tarr['site']
+        d0 = _random_site_dterms(sites)
+        d1 = _random_site_dterms(sites, seed=SEED_DTERMS + 1)
+        t0, t1 = obs.data['time'].min(), obs.data['time'].max()
+        ta, tb = t0 + 0.3 * (t1 - t0), t0 + 0.7 * (t1 - t0)
+        unit = {s: (1.0, 1.0) for s in sites}
+        tables = {s: _dterm_table([ta, tb], *zip(d0[s], d1[s])) for s in sites}
+        ct = _caltable(obs, _scale_caltable(obs, unit, obs.tarr).gains, obs.tarr, tables)
+
+        out = _sorted(ct.applycal(obs, extrapolate=extrapolate, apply_dterms=True).data)
+        assert not np.any(np.isnan(out['p1p1vis']))
+        for dterms, side in ((d0, out['time'] < ta), (d1, out['time'] > tb)):
+            assert np.any(side)
+            held = _sorted(_dterm_caltable(obs, unit, dterms).applycal(
+                obs, apply_dterms=True).data)
+            _assert_vis_close(out[side], held[side])
+
     def test_site_without_table_uses_tarr(self, obs_pol_direct):
         obs = obs_pol_direct.switch_polrep('circ')
         dterms = _random_site_dterms(obs.tarr['site'])
@@ -2438,6 +2459,80 @@ class TestApplycalDterms:
             warnings.simplefilter('always')
             ct.applycal(obs, apply_dterms=True)
         assert not [w for w in caught if 'apply_dterms is False' in str(w.message)]
+
+
+SLOTS = ('p1p1', 'p1p2', 'p2p1', 'p2p2')
+
+
+class TestApplycalMissingSlots:
+    """apply_dterms=True treats missing values as zero and drops only what needed them."""
+
+    @staticmethod
+    def _apply(obs):
+        ct = _dterm_caltable(obs, {s: (1.0, 1.0) for s in obs.tarr['site']},
+                             _random_site_dterms(obs.tarr['site']))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            out = ct.applycal(obs, apply_dterms=True)
+        messages = [str(w.message) for w in caught if 'correlations missing' in str(w.message)]
+        return _sorted(out.data), messages
+
+    @staticmethod
+    def _with_slots(obs, rows, slots, value, sigma):
+        out = obs.copy()
+        data = _sorted(obs.data).copy()
+        for slot in slots:
+            data[slot + 'vis'][rows] = value
+            data[slot + 'sigma'][rows] = sigma
+        out.data = data
+        return out
+
+    @pytest.mark.parametrize('array, pair, missing, kept', [
+        ('circular', 'rlrl', ('p1p2', 'p2p1'), ('p1p1', 'p2p2')),  # no cross-hands
+        ('circular', 'rlrl', ('p1p2',), ('p1p1', 'p2p1', 'p2p2')),
+        ('circular', 'rlrl', ('p1p1',), ('p2p2',)),  # RL and LR need RR
+        ('mixed', 'xyxy', ('p1p2',), ('p1p1', 'p2p1', 'p2p2')),
+        ('mixed', 'rlxy', ('p1p2',), ('p2p1',)),  # RX and LY need RY
+        ('mixed', 'xyrl', ('p1p1',), ('p2p2',)),
+    ])
+    def test_missing_values_count_as_zero(self, obs_pol_direct, array, pair, missing, kept):
+        obs = _with_dterms(_test_obs(obs_pol_direct, array), {}, frcal=False)
+        data = _sorted(obs.data)
+        feed = dict(zip(obs.tarr['site'], obs.tarr['feed_type']))
+        rows = np.array([feed[a] + feed[b] == pair for a, b in zip(data['t1'], data['t2'])])
+        assert np.any(rows)
+
+        out, _ = self._apply(self._with_slots(obs, rows, missing, np.nan, np.nan))
+        zeroed, _ = self._apply(self._with_slots(obs, rows, missing, 0.0, 0.0))
+        for slot in SLOTS:
+            for field in ('vis', 'sigma'):
+                got, expected = out[slot + field], zeroed[slot + field]
+                if slot in kept:
+                    np.testing.assert_allclose(got, expected, rtol=BIT_CLEAN_RTOL,
+                                               atol=BIT_CLEAN_ATOL)
+                else:
+                    assert np.all(np.isnan(got[rows]))
+                    np.testing.assert_allclose(got[~rows], expected[~rows],
+                                               rtol=BIT_CLEAN_RTOL, atol=BIT_CLEAN_ATOL)
+
+    @pytest.mark.parametrize('nan_vis, nan_sigma', [(np.nan, np.nan), (1.0, np.nan)])
+    def test_warns_with_counts(self, obs_pol_direct, nan_vis, nan_sigma):
+        """A value is missing if its vis or its sigma is NaN."""
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=False)
+        n = len(obs.data)
+        obs = self._with_slots(obs, np.arange(n) < 5, ('p1p1',), nan_vis, nan_sigma)
+        # fully missing rows are not counted: nothing in them is lost
+        obs = self._with_slots(obs, (np.arange(n) >= 5) & (np.arange(n) < 8), SLOTS,
+                               np.nan, np.nan)
+
+        _, messages = self._apply(obs)
+        assert len(messages) == 1
+        assert f'5 of {n} rows' in messages[0]
+        assert '10 values' in messages[0]  # RL and LR in each of the 5 rows
+
+    def test_silent_without_missing_values(self, obs_pol_direct):
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=False)
+        assert self._apply(obs)[1] == []
 
 
 class TestApplycalIgnoredTarrDterms:
