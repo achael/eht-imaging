@@ -2134,11 +2134,11 @@ def make_objective_jax(initvec, config, which_solve, data_tuples, logfreqratio_l
     jax run that closely tracks the numpy result -- a good first step before moving to a fully
     on-device optimizer.
 
-    One thing to be clear about: "host" means scipy itself runs in Python and gets numpy back
-    each step, not that the math runs on the CPU. The objective and gradient run on `device`,
-    or on jax's default device (your GPU, if you have one) when it is None; x is copied there
-    and the value and gradient copied back each step. To keep everything on the device with no
-    copying in between, use an optax optimizer, which calls make_value_and_grad_jax directly.
+    scipy runs in Python and gets numpy arrays back at each step, but the objective and its
+    gradient are computed on `device`, or on jax's default device (the GPU if there is one)
+    when `device` is None. At every step x is copied to the device and the value and
+    gradient are copied back. To avoid the copies, use an optax optimizer, which keeps
+    everything on the device.
 
     Parameters
     ----------

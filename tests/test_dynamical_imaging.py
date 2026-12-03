@@ -209,7 +209,7 @@ class _StopAtMinimize(Exception):
 
 @pytest.fixture
 def captured_objective(monkeypatch):
-    """Stop the dynamical imagers at the optimizer and keep what they pass it."""
+    """Replace scipy's minimize with a stub that records what it is given, then stops."""
     captured = {}
 
     def fake_minimize(fun, x0, jac=None, **kwargs):
@@ -221,7 +221,7 @@ def captured_objective(monkeypatch):
 
 
 class TestDynamicalImagers:
-    """The dynamical imagers set up their objective with default settings."""
+    """The objective the dynamical imagers hand to scipy."""
 
     def test_minimal_runs_with_default_data_terms(self, obs_direct, gauss_prior,
                                                   captured_objective):
@@ -241,7 +241,7 @@ class TestDynamicalImagers:
 
     def test_multifreq_regularizer_gradient_matches_finite_difference(
             self, obs_direct, gauss_prior, captured_objective):
-        """Each regularizer term adds its own gradient, with no data term to hide it."""
+        """With the data term off, the regularizers' gradient matches finite differences."""
         r_dt = {"alpha": 1.0, "metric": "SymKL", "sigma_dt": 0.0, "p": 2.0}
         with pytest.raises(_StopAtMinimize):
             di.multifreq_dynamical_imaging(

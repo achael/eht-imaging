@@ -97,8 +97,8 @@ class Caltable:
                mjd (int): The integer MJD of the observation
                timetype (str): How to interpret tstart and tstop; either 'GMST' or 'UTC'
                dtermdict (dict): keys are sites in tarr, entries are D-term tables of
-                                 type DTDTERM, on their own time grid. When given, it
-                                 replaces anything split out of ``datadict``.
+                                 type DTDTERM, on their own time grid. None (default)
+                                 means no D-terms.
 
            Returns:
                (Caltable): an Caltable object
