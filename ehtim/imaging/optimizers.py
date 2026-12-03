@@ -6,17 +6,22 @@ three kinds, and they differ in where the optimization loop runs:
 - **scipy** (``'lbfgs'``, the default, plus ``'cg'``, ``'newton-cg'`` and ``'tnc'``). scipy's
   loop runs in Python on the CPU and calls the objective and its gradient at every step.
 - **optax** (``'optax-lbfgs'``, ``'optax-lbfgs-bt'``, ``'adam'``, ``'adamw'``, ``'sgd'``,
-  ``'rmsprop'``). jax compiles the loop together with the objective and runs both on the
-  GPU (or on the device given by ``jax_device``), so the image stays there until the end.
-  Use one of these to image on several GPUs with ``shard=True``.
+  ``'rmsprop'``). These always use jax, whatever ``use_jax`` says. jax compiles the loop
+  together with the objective and runs both on one device, so the image stays there until
+  the end: the GPU if jax finds one, otherwise the CPU, or the device named by
+  ``jax_device``. Use one of these to image on several GPUs with ``shard=True``.
 - **your own function**, passed as ``optimizer=my_function``. Like scipy, it is plain
   Python, so its loop runs on the CPU: jax cannot compile an arbitrary function. ehtim
   gives it a function that takes a numpy vector and returns the objective and its gradient.
   See `CallableBackend` for what it is called with and what it must return.
 
 With scipy or your own function, the objective runs with numpy on the CPU by default. With
-``use_jax=True`` it runs with jax on the GPU, but the image and its gradient are copied
-between the CPU and the GPU at every step. The optax optimizers avoid that copy.
+``use_jax=True`` it runs with jax on the GPU instead, and the image and its gradient are
+copied between the CPU and the GPU at every step. That copy is small next to the objective
+itself; the optax optimizers avoid it altogether.
+
+The GPU, with either kind of optimizer, pays off only for large data sets. For EHT-sized
+data the default (scipy with numpy on the CPU) is the fastest.
 
 To add an optimizer under a new name, use `register_optimizer`. For example, the built-in
 ``'adam'`` uses a fixed step size of 1e-2; to use adam with another step size on the GPU:
@@ -159,7 +164,7 @@ class ScipyBackend(OptimizerBackend):
 
 
 class OptaxBackend(OptimizerBackend):
-    """An optax optimizer that runs the whole optimization on the GPU.
+    """An optax optimizer that runs the whole optimization with jax, on the GPU if there is one.
 
     The loop is compiled with jax, so the image and the optimizer state stay on the device
     from the first step to the last. This is the only kind of optimizer that works with
