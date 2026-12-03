@@ -974,26 +974,16 @@ class TestSefdSigmaWarnings:
         else:
             assert np.all(np.isnan(ll))
 
+    @pytest.mark.parametrize("field", ["sefdr", "sefdl"])
     @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
                                       os_sim.add_noise])
-    def test_sefd_workaround_keeps_data_sigmas_silently(self, obs, func):
-        """SEFDs <= 0 is how to keep a template's sigmas, so it does not warn."""
-        obs_bad = _scaled_sigmas(_with_sefd(obs, "sefdr", -1.0), 3.0)
+    def test_nonpositive_sefd_keeps_data_sigmas_silently(self, obs, func, field):
+        """Any SEFD <= 0 (sefdr or sefdl) falls back to the data sigmas without warning."""
+        obs_bad = _scaled_sigmas(_with_sefd(obs, field, -1.0), 3.0)
         kwargs = {} if func is os_sim.apply_jones_inverse else {"add_th_noise": False, "seed": 42}
         out, messages = _sefd_warnings(func, obs_bad, verbose=False, **kwargs)
         assert messages == []
         np.testing.assert_allclose(out["sigma"], obs_bad.data["sigma"])
-
-    def test_add_noise_sefdl_is_not_caught_by_the_fallback(self, obs):
-        """add_noise checks only sefdr: a bad sefdl is still used, and now warned about."""
-        obs_bad = _with_sefd(obs.switch_polrep("circ"), "sefdl", 0.0)
-        site = str(obs_bad.tarr[0]["site"])
-        out, messages = _sefd_warnings(os_sim.add_noise, obs_bad, add_th_noise=False,
-                                       verbose=False, seed=42)
-        assert len(messages) == 1
-        assert "only sefdr is checked" in messages[0] and site in messages[0]
-        rows = (out["t1"] == site) | (out["t2"] == site)
-        np.testing.assert_array_equal(out["llsigma"][rows], 0.0)
 
     @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
                                       os_sim.add_noise])
@@ -1016,9 +1006,28 @@ class TestSigmasReplacedBySefds:
         assert func.__name__ in messages[0]
         assert f"on {len(obs.data)} of {len(obs.data)} rows" in messages[0]
         assert "new/old there = 0.333" in messages[0]
-        assert "set them <= 0" in messages[0]
+        assert "recompute_sigmas=False" in messages[0]
         # unchanged behaviour: the sigmas are still recomputed from the SEFDs
         np.testing.assert_allclose(out["sigma"], obs.data["sigma"])
+
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
+                                      os_sim.add_noise])
+    def test_recompute_sigmas_false_keeps_data_sigmas(self, obs, func):
+        template = _scaled_sigmas(obs, 3.0)
+        kwargs = {} if func is os_sim.apply_jones_inverse else {"add_th_noise": False, "seed": 42}
+        out, messages = _sefd_warnings(func, template, recompute_sigmas=False, verbose=False,
+                                       **kwargs)
+        assert messages == []
+        np.testing.assert_allclose(out["sigma"], template.data["sigma"])
+
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.add_noise])
+    def test_recompute_sigmas_false_noise_follows_data_sigmas(self, obs, func):
+        """The thermal noise drawn is scaled by the kept sigmas, not by the SEFDs."""
+        template = _scaled_sigmas(obs, 3.0)
+        out = func(template, add_th_noise=True, seed=42, recompute_sigmas=False, verbose=False)
+        resid = (out["vis"] - obs.data["vis"]) / template.data["sigma"]
+        z = np.concatenate([resid.real, resid.imag])
+        assert abs(np.std(z) - 1.0) < 0.1
 
     def test_silent_when_data_has_no_sigmas(self, obs):
         _, messages = _sefd_warnings(os_sim.add_noise, _scaled_sigmas(obs, 0.0),
@@ -1034,6 +1043,25 @@ class TestSigmasReplacedBySefds:
                                      seed=42, verbose=False)
         assert len(messages) == 1
         assert "replaced the sigmas in the data" in messages[0]
+
+    @pytest.mark.parametrize("jones", [False, True])
+    def test_observe_same_recompute_sigmas_false(self, asymmetric_image, obs, jones):
+        template = _scaled_sigmas(obs, 3.0)
+        out, messages = _sefd_warnings(asymmetric_image.observe_same, template, ttype="direct",
+                                       jones=jones, inv_jones=jones, add_th_noise=False,
+                                       seed=42, verbose=False, recompute_sigmas=False)
+        assert messages == []
+        np.testing.assert_allclose(out.data["sigma"], template.data["sigma"])
+
+    @pytest.mark.parametrize("jones", [False, True])
+    def test_model_observe_same_recompute_sigmas_false(self, obs, jones):
+        model = eh.model.Model().add_circ_gauss(1.0, 40 * eh.RADPERUAS)
+        template = _scaled_sigmas(obs, 3.0)
+        out, messages = _sefd_warnings(model.observe_same, template, jones=jones,
+                                       inv_jones=jones, add_th_noise=False, seed=42,
+                                       recompute_sigmas=False)
+        assert messages == []
+        np.testing.assert_allclose(out.data["sigma"], template.data["sigma"])
 
     @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
                                       os_sim.add_noise])

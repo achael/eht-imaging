@@ -35,18 +35,13 @@ import ehtim.warnings as ehw
 from . import obs_helpers as obsh
 
 
-def _warn_nonpositive_sefds(tarr, func, consequence, fields=('sefdr', 'sefdl')):
-    """Warn with the names of the stations whose SEFD in any of fields is <= 0.
-
-    Returns True if it warned.
-    """
-    bad = np.zeros(len(tarr), dtype=bool)
-    for f in fields:
-        bad |= tarr[f] <= 0
+def _warn_nonpositive_sefds(tarr, func, consequence):
+    """Warn with the names of the stations whose SEFD is <= 0."""
+    # TODO mixpol: also check any SEFD fields added for linear or mixed feeds
+    bad = (tarr['sefdr'] <= 0) | (tarr['sefdl'] <= 0)
     if np.any(bad):
         warnings.warn(f"{func}: SEFDs are <= 0 at {', '.join(tarr['site'][bad])}; "
                       f"{consequence}", ehw.SefdSigmaWarning, stacklevel=3)
-    return bool(np.any(bad))
 
 
 def _warn_if_sigmas_replaced(obs, func, sig_rr, sig_ll, sig_rl, sig_lr):
@@ -62,6 +57,7 @@ def _warn_if_sigmas_replaced(obs, func, sig_rr, sig_ll, sig_rl, sig_lr):
         old_iv = 0.5 * np.sqrt(d['rrsigma']**2 + d['llsigma']**2)
         old_qu = 0.5 * np.sqrt(d['rlsigma']**2 + d['lrsigma']**2)
     else:
+        # TODO mixpol: compare the sigmas of linear and mixed polreps too
         return
     new_iv = 0.5 * np.sqrt(sig_rr**2 + sig_ll**2)
     new_qu = 0.5 * np.sqrt(sig_rl**2 + sig_lr**2)
@@ -74,8 +70,8 @@ def _warn_if_sigmas_replaced(obs, func, sig_rr, sig_ll, sig_rl, sig_lr):
     warnings.warn(
         f"{func}: replaced the sigmas in the data with sigmas recomputed from the SEFDs "
         f"in obs.tarr; they differ on {np.sum(changed)} of {len(d)} rows (median new/old "
-        f"there = {ratio:.3g}). Check that the SEFDs are not placeholder values, or set "
-        "them <= 0 to keep the data sigmas.",
+        f"there = {ratio:.3g}). Check that the SEFDs are not placeholder values, or pass "
+        "recompute_sigmas=False to keep the data sigmas.",
         ehw.SefdSigmaWarning, stacklevel=3)
 
 
@@ -136,11 +132,9 @@ def make_uvpoints(array, ra, dec, rf, bw, tint, tadv, tstart, tstop,
     outlist = []
     blpairs = []
 
-    if np.any(array.tarr['sefdr'] <= 0) or np.any(array.tarr['sefdl'] <= 0):
-        _warn_nonpositive_sefds(
-            array.tarr, 'make_uvpoints',
-            "the sigmas are still computed from them and are wrong "
-            "(0, NaN, or a plausible-looking wrong value).")
+    _warn_nonpositive_sefds(array.tarr, 'make_uvpoints',
+                            "the sigmas are still computed from them and are wrong "
+                            "(0, NaN, or a plausible-looking wrong value).")
 
     for i1 in range(len(array.tarr)):
         for i2 in range(len(array.tarr)):
@@ -942,7 +936,7 @@ def add_jones_and_noise(obs, add_th_noise=True,
                         dterm_offset=ehc.DTERMPDEF,
                         rlratio_std=0., rlphase_std=0.,
                         sigmat=None, phasesigmat=None, rlgsigmat=None,rlpsigmat=None,
-                        caltable_path=None, seed=False, verbose=True):
+                        caltable_path=None, seed=False, recompute_sigmas=True, verbose=True):
     """Corrupt visibilities in obs with jones matrices and add thermal noise
 
        Args:
@@ -988,6 +982,9 @@ def add_jones_and_noise(obs, add_th_noise=True,
 
            caltable_path (string): If not None, path and prefix for saving the applied caltable
            seed (int): seeds the random component of the noise terms. DO NOT set to 0!
+           recompute_sigmas (bool): if True, replace the sigmas in obs with sigmas computed
+                                    from the SEFDs in obs.tarr (skipped if any SEFD is <= 0).
+                                    If False, keep the sigmas in obs.
            verbose (bool): print updates and warnings
        Returns:
            (np.array): an observation  data array
@@ -1025,8 +1022,9 @@ def add_jones_and_noise(obs, add_th_noise=True,
     lr = obsdata['lrvis']
 
     # Recompute the noise std. deviations from the SEFDs
-    if np.any(obs.tarr['sefdr'] <= 0) or np.any(obs.tarr['sefdl'] <= 0):
-        if verbose:
+    if (not recompute_sigmas or
+            np.any(obs.tarr['sefdr'] <= 0) or np.any(obs.tarr['sefdl'] <= 0)):
+        if verbose and recompute_sigmas:
             print("Warning!: in add_jones_and_noise, some SEFDs are <= 0!")
             print("Resorting to data point sigmas, which may add too much systematic noise!")
         sig_rr = obsdata['rrsigma']
@@ -1107,13 +1105,17 @@ def add_jones_and_noise(obs, add_th_noise=True,
     return obsdata_back
 
 
-def apply_jones_inverse(obs, opacitycal=True, dcal=True, frcal=True, verbose=True):
+def apply_jones_inverse(obs, opacitycal=True, dcal=True, frcal=True, recompute_sigmas=True,
+                        verbose=True):
     """Apply inverse jones matrices to an observation
 
        Args:
            opacitycal (bool): if False, estimated opacity terms are applied in the inverse gains
            dcal (bool): if False, estimated d-terms applied to the inverse Jones matrices
            frcal (bool): if False, feed rotation angle terms are applied to Jones matrices.
+           recompute_sigmas (bool): if True, replace the sigmas in obs with sigmas computed
+                                    from the SEFDs in obs.tarr (skipped if any SEFD is <= 0).
+                                    If False, keep the sigmas in obs.
            verbose (bool): print updates and warnings
 
        Returns:
@@ -1141,8 +1143,9 @@ def apply_jones_inverse(obs, opacitycal=True, dcal=True, frcal=True, verbose=Tru
     lr = obsdata['lrvis']
 
     # Recompute the noise std. deviations from the SEFDs
-    if np.any(obs.tarr['sefdr'] <= 0) or np.any(obs.tarr['sefdl'] <= 0):
-        if verbose:
+    if (not recompute_sigmas or
+            np.any(obs.tarr['sefdr'] <= 0) or np.any(obs.tarr['sefdl'] <= 0)):
+        if verbose and recompute_sigmas:
             print("Warning!: in apply_jones_inverse, some SEFDs are <= 0!")
             print("resorting to data point sigmas, which may add too much systematic noise!")
         sig_rr = obsdata['rrsigma']
@@ -1237,7 +1240,7 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
               stabilize_scan_amp=False, stabilize_scan_phase=False,
               neggains=False,
               taup=ehc.GAINPDEF, gain_offset=ehc.GAINPDEF, gainp=ehc.GAINPDEF,
-              caltable_path=None, seed=False, sigmat=None,
+              caltable_path=None, seed=False, sigmat=None, recompute_sigmas=True,
               verbose=True):
     """Add thermal noise and gain & phase calibration errors to a dataset.
        Old routine replaced by add_jones_and_noise.
@@ -1261,6 +1264,9 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
            seed (int): seeds the random component of the noise terms. DO NOT set to 0!
            sigmat (float): temporal std for a Gaussian Process used to generate gains.
                            NOT SUPPORTED for add_noise
+           recompute_sigmas (bool): if True, replace the sigmas in obs with sigmas computed
+                                    from the SEFDs in obs.tarr (skipped if any SEFD is <= 0).
+                                    If False, keep the sigmas in obs.
 
            verbose (bool): print updates and warnings
        Returns:
@@ -1319,8 +1325,9 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
 
     # Recompute perfect sigmas from SEFDs
     bw = obs.bw
-    if np.any(obs.tarr['sefdr'] <= 0):
-        if verbose:
+    if (not recompute_sigmas or
+            np.any(obs.tarr['sefdr'] <= 0) or np.any(obs.tarr['sefdl'] <= 0)):
+        if verbose and recompute_sigmas:
             print("Warning!: in add_noise, some SEFDs are <= 0!")
             print("NOT recomputing sigmas, which may result in double systematic noise")
         sigma_perf1 = obsdata[obs.poldict['sigma1']]
@@ -1328,12 +1335,6 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
         sigma_perf3 = obsdata[obs.poldict['sigma3']]
         sigma_perf4 = obsdata[obs.poldict['sigma4']]
     else:
-        # Only sefdr is checked above, so a bad sefdl reaches blnoise
-        bad_sefdl = _warn_nonpositive_sefds(
-            obs.tarr, 'add_noise',
-            "only sefdr is checked, so the sigmas are still computed from them and are "
-            "wrong (0, NaN, or a plausible-looking wrong value).",
-            fields=('sefdl',))
         sig_rr = np.fromiter((obsh.blnoise(obs.tarr[obs.tkey[sites[i][0]]]['sefdr'],
                                            obs.tarr[obs.tkey[sites[i][1]]]['sefdr'], tint[i], bw)
                               for i in range(len(tint))), float)
@@ -1346,8 +1347,7 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
         sig_lr = np.fromiter((obsh.blnoise(obs.tarr[obs.tkey[sites[i][0]]]['sefdl'],
                                            obs.tarr[obs.tkey[sites[i][1]]]['sefdr'], tint[i], bw)
                               for i in range(len(tint))), float)
-        if not bad_sefdl:
-            _warn_if_sigmas_replaced(obs, 'add_noise', sig_rr, sig_ll, sig_rl, sig_lr)
+        _warn_if_sigmas_replaced(obs, 'add_noise', sig_rr, sig_ll, sig_rl, sig_lr)
         if obs.polrep == 'stokes':
             sig_iv = 0.5*np.sqrt(sig_rr**2 + sig_ll**2)
             sig_qu = 0.5*np.sqrt(sig_rl**2 + sig_lr**2)

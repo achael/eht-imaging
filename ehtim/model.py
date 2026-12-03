@@ -2262,7 +2262,7 @@ class Model:
                            gain_offset=GAINPDEF, gainp=GAINPDEF,
                            dterm_offset=DTERMPDEF,
                            rlratio_std=0.,rlphase_std=0.,
-                           caltable_path=None, seed=False, **kwargs):
+                           caltable_path=None, seed=False, recompute_sigmas=True, **kwargs):
 
         """Observe the image on the same baselines as an existing observation object and add noise.
 
@@ -2306,6 +2306,11 @@ class Model:
                caltable_path (string): The path and prefix of a saved caltable
 
                seed (int): seeds the random component of the noise terms. DO NOT set to 0!
+               recompute_sigmas (bool): if True, replace the sigmas in obs_in with sigmas computed
+                                        from the SEFDs in obs_in.tarr (skipped if any SEFD is <= 0).
+                                        This avoids double counting systematic noise that is
+                                        already in the obs_in sigmas, as in many older EHT uvfits
+                                        files. Set False to keep the obs_in sigmas.
 
            Returns:
                (Obsdata): an observation object
@@ -2328,7 +2333,8 @@ class Model:
                                                  gainp=gainp, taup=taup, gain_offset=gain_offset,
                                                  dterm_offset=dterm_offset,
                                                  rlratio_std=rlratio_std,rlphase_std=rlphase_std,
-                                                 caltable_path=caltable_path, seed=seed)
+                                                 caltable_path=caltable_path, seed=seed,
+                                                 recompute_sigmas=recompute_sigmas)
 
             obs =  ehtim.obsdata.Obsdata(obs.ra, obs.dec, obs.rf, obs.bw, obsdata, obs.tarr,
                                          source=obs.source, mjd=obs.mjd, polrep=obs_in.polrep,
@@ -2338,7 +2344,8 @@ class Model:
 
             if inv_jones:
                 obsdata = simobs.apply_jones_inverse(obs,
-                                                     opacitycal=opacitycal, dcal=dcal, frcal=frcal)
+                                                     opacitycal=opacitycal, dcal=dcal, frcal=frcal,
+                                                     recompute_sigmas=recompute_sigmas)
 
                 obs =  ehtim.obsdata.Obsdata(obs.ra, obs.dec, obs.rf, obs.bw, obsdata, obs.tarr,
                                              source=obs.source, mjd=obs.mjd, polrep=obs_in.polrep,
@@ -2360,7 +2367,8 @@ class Model:
                                        ampcal=ampcal, phasecal=phasecal, opacitycal=opacitycal,
                                        stabilize_scan_phase=stabilize_scan_phase,
                                        stabilize_scan_amp=stabilize_scan_amp,
-                                       gainp=gainp, taup=taup, gain_offset=gain_offset, seed=seed)
+                                       gainp=gainp, taup=taup, gain_offset=gain_offset, seed=seed,
+                                       recompute_sigmas=recompute_sigmas)
 
             obs =  ehtim.obsdata.Obsdata(obs.ra, obs.dec, obs.rf, obs.bw, obsdata, obs.tarr,
                                          source=obs.source, mjd=obs.mjd, polrep=obs_in.polrep,
