@@ -465,8 +465,9 @@ class Imager:
                use_jax (bool): for scipy optimizers and your own optimizer function,
                    evaluate the objective and its gradient with jax, on the GPU if there
                    is one, instead of with numpy on the CPU. The objective is the same
-                   either way. The GPU only pays off for large data sets; for EHT-sized
-                   data numpy is faster. optax optimizers always use jax
+                   either way. The GPU only pays off for large data sets; for one
+                   EHT-sized image numpy is faster, and for many images at once see
+                   ehtim.imaging.survey_gpu.run_survey_gpu. optax optimizers always use jax
                jax_device (jax.Device): device for use_jax=True and for optax
                    optimizers. None (default) uses jax's default device, the GPU if
                    there is one; jax.devices('cpu')[0] runs on the CPU
