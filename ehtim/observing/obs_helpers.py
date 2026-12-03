@@ -1480,14 +1480,18 @@ def ftmatrix_centered(im, pdim, xdim, ydim, uvlist, pulse=ehc.PULSE_DEFAULT):
 # Each finufft thread should get at least this much work (points plus upsampled grid cells);
 # below that, starting the thread costs more than it saves.
 NFFT_WORK_PER_THREAD = 65536
+# With OMP_WAIT_POLICY=PASSIVE idle threads sleep instead of spinning, so extra threads
+# pay off on smaller transforms.
+NFFT_WORK_PER_THREAD_PASSIVE = 16384
 
 
 def finufft_nthreads(xdim, ydim, npts):
     """Return a finufft thread count for a transform of this size.
 
     Small transforms, such as EHT-sized images, run fastest on one thread. Larger ones get
-    one thread per NFFT_WORK_PER_THREAD of work (points plus upsampled grid cells), up to
-    the number of available cores, or OMP_NUM_THREADS if that is set and smaller.
+    one thread per NFFT_WORK_PER_THREAD of work (points plus upsampled grid cells), or per
+    NFFT_WORK_PER_THREAD_PASSIVE when OMP_WAIT_POLICY=PASSIVE, up to the number of
+    available cores, or OMP_NUM_THREADS if that is set and smaller.
 
     Parameters
     ----------
@@ -1502,6 +1506,9 @@ def finufft_nthreads(xdim, ydim, npts):
         Number of threads, at least 1.
     """
     work = npts + 4 * xdim * ydim     # grid counted at 2x per axis, finufft's largest upsampling
+    per_thread = NFFT_WORK_PER_THREAD
+    if os.environ.get("OMP_WAIT_POLICY", "").strip().upper() == "PASSIVE":
+        per_thread = NFFT_WORK_PER_THREAD_PASSIVE
     try:
         ncores = len(os.sched_getaffinity(0))
     except AttributeError:            # not available on macOS
@@ -1509,7 +1516,7 @@ def finufft_nthreads(xdim, ydim, npts):
     omp_limit = os.environ.get("OMP_NUM_THREADS", "").split(",")[0].strip()
     if omp_limit.isdigit() and int(omp_limit) > 0:
         ncores = min(ncores, int(omp_limit))
-    return int(max(1, min(ncores, work // NFFT_WORK_PER_THREAD)))
+    return int(max(1, min(ncores, work // per_thread)))
 
 
 class FINUFFTPlan:

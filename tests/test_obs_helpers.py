@@ -266,9 +266,21 @@ def test_finufft_nthreads_grows_with_size_up_to_the_core_count(monkeypatch):
     """The thread count grows with the work, up to the number of available cores."""
     monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
     monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.delenv("OMP_WAIT_POLICY", raising=False)
     assert obsh.finufft_nthreads(64, 64, 200_000) == 3            # 216k of work: 3 threads
     assert obsh.finufft_nthreads(256, 256, 1000) == 4            # the grid alone counts as 262k cells
     assert obsh.finufft_nthreads(512, 512, 10_000_000) == 16     # capped at the 16 available cores
+
+
+def test_finufft_nthreads_uses_more_threads_when_idle_threads_sleep(monkeypatch):
+    """With OMP_WAIT_POLICY=PASSIVE a mid-sized transform gets several threads, not one."""
+    monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.delenv("OMP_WAIT_POLICY", raising=False)
+    assert obsh.finufft_nthreads(128, 128, 30_000) == 1
+    monkeypatch.setenv("OMP_WAIT_POLICY", "passive")
+    assert obsh.finufft_nthreads(128, 128, 30_000) == 5           # 95k of work: 5 threads
+    assert obsh.finufft_nthreads(64, 64, 300) == 1
 
 
 def test_finufft_nthreads_stays_within_omp_num_threads(monkeypatch):
