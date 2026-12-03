@@ -1029,6 +1029,31 @@ class TestSigmasReplacedBySefds:
         z = np.concatenate([resid.real, resid.imag])
         assert abs(np.std(z) - 1.0) < 0.1
 
+    @pytest.mark.parametrize("fill", [0.0, np.nan])
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
+                                      os_sim.add_noise])
+    def test_warns_for_stokes_i_template(self, obs, func, fill):
+        """A Stokes I file has no Q/U/V sigmas (0 or NaN): its I sigmas must still be checked."""
+        template = _scaled_sigmas(obs, 3.0)
+        for f in ("qsigma", "usigma", "vsigma"):
+            template.data[f] = fill
+        kwargs = {} if func is os_sim.apply_jones_inverse else {"add_th_noise": False, "seed": 42}
+        _, messages = _sefd_warnings(func, template, verbose=False, **kwargs)
+        assert len(messages) == 1
+        assert f"on {len(obs.data)} of {len(obs.data)} rows" in messages[0]
+        assert "new/old there = 0.333" in messages[0]
+
+    @pytest.mark.parametrize("jones", [False, True])
+    def test_observe_same_stokes_i_template(self, asymmetric_image, obs, jones):
+        template = _scaled_sigmas(obs, 3.0)
+        for f in ("qsigma", "usigma", "vsigma"):
+            template.data[f] = 0.0
+        _, messages = _sefd_warnings(asymmetric_image.observe_same, template, ttype="direct",
+                                     jones=jones, inv_jones=jones, add_th_noise=False,
+                                     seed=42, verbose=False)
+        assert len(messages) == 1
+        assert "new/old there = 0.333" in messages[0]
+
     def test_silent_when_data_has_no_sigmas(self, obs):
         _, messages = _sefd_warnings(os_sim.add_noise, _scaled_sigmas(obs, 0.0),
                                      add_th_noise=False, verbose=False, seed=42)

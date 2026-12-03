@@ -1,10 +1,13 @@
 """Tests for ehtim.calibrating.self_cal."""
 
+import warnings
+
 import numpy as np
 import pytest
 
 import ehtim as eh
 import ehtim.calibrating.self_cal as scal
+from ehtim.warnings import SefdSigmaWarning
 
 pytestmark = pytest.mark.slow
 
@@ -211,6 +214,24 @@ class TestSelfCalReturnTypes:
             caltable=True,
         )
         assert isinstance(out, eh.caltable.Caltable)
+
+    def test_apply_dterms_does_not_warn_about_sigmas(self, obs_dense, gauss_im):
+        # apply_dterms only uses the model visibilities, so their sigmas are
+        # kept rather than recomputed from the SEFDs and warned about
+        obs = obs_dense.copy()
+        for f in ("sigma", "qsigma", "usigma", "vsigma"):
+            obs.data[f] = obs.data[f] * 3.0
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            out = scal.self_cal(
+                obs, gauss_im, method='both', apply_dterms=True,
+                gain_tol=GAIN_TOL, pad_amp=PAD_AMP,
+                scan_solutions=SCAN_SOLUTIONS,
+                processes=SELF_CAL_PROCESSES, show_solution=SHOW_SOLUTION,
+                caltable=True,
+            )
+        assert isinstance(out, eh.caltable.Caltable)
+        assert not [w for w in caught if issubclass(w.category, SefdSigmaWarning)]
 
 
 # ---------------------------------------------------------------------------

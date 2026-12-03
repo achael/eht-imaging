@@ -61,12 +61,16 @@ def _warn_if_sigmas_replaced(obs, func, sig_rr, sig_ll, sig_rl, sig_lr):
         return
     new_iv = 0.5 * np.sqrt(sig_rr**2 + sig_ll**2)
     new_qu = 0.5 * np.sqrt(sig_rl**2 + sig_lr**2)
-    ok = (old_iv > 0) & (old_qu > 0)
-    changed = ok & ~(np.isclose(new_iv, old_iv, rtol=1e-6, atol=0)
-                     & np.isclose(new_qu, old_qu, rtol=1e-6, atol=0))
+    # Check I/V and Q/U separately: a Stokes I file has no Q/U sigmas (0 or NaN)
+    changed_iv = (old_iv > 0) & ~np.isclose(new_iv, old_iv, rtol=1e-6, atol=0)
+    changed_qu = (old_qu > 0) & ~np.isclose(new_qu, old_qu, rtol=1e-6, atol=0)
+    changed = changed_iv | changed_qu
     if not np.any(changed):
         return
-    ratio = np.median(new_iv[changed] / old_iv[changed])
+    if np.any(changed_iv):
+        ratio = np.median(new_iv[changed_iv] / old_iv[changed_iv])
+    else:
+        ratio = np.median(new_qu[changed_qu] / old_qu[changed_qu])
     warnings.warn(
         f"{func}: replaced the sigmas in the data with sigmas recomputed from the SEFDs "
         f"in obs.tarr; they differ on {np.sum(changed)} of {len(d)} rows (median new/old "

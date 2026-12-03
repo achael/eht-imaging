@@ -124,7 +124,8 @@ def self_cal(obs, im, sites=[], pol='I', apply_singlepol=False, method="both",
         print("Applying dterms in obs.tarr to clean visibilities before selfcal!")
         obsdata_dterms = add_jones_and_noise(obs_clean,
                          add_th_noise=False, ampcal=True, phasecal=True, opacitycal=True,
-                         dcal=False, frcal=True, dterm_offset=0.0)
+                         dcal=False, frcal=True, dterm_offset=0.0,
+                         recompute_sigmas=False)
         obs_clean.data = obsdata_dterms
 
     # Partition the list of observed visibilities into scans
