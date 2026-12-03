@@ -9,6 +9,7 @@ import pytest
 
 import ehtim as eh
 import ehtim.const_def as ehc
+import ehtim.observing.obs_simulate as simobs
 from ehtim.const_def import DTARR, DTCAL
 from ehtim.observing import pol_conventions
 from ehtim.warnings import MixedPolConventionWarning
@@ -64,6 +65,12 @@ GAIN_P2 = 3.0 - 0.25j
 # stations, feeds or a conjugate shows up. JONES_RTOL covers the 2x2 matmuls.
 SEED_FEED_BASIS_GAINS = 17
 JONES_RTOL = 1e-10
+JONES_ATOL = 1e-12
+
+# apply_dterms tests: random per-site D-terms of a few percent.
+SEED_DTERMS = 23
+DTERM_SCALE = 0.05
+MIXED_XY_SITES = ('LMT', 'SMA')
 
 # enforce_positive threshold (matches the Caltable default).
 DEFAULT_MIN_GAIN = 0.9
@@ -1977,18 +1984,23 @@ def _scale_caltable(obs, scales, tarr):
     return _caltable(obs, tables, tarr)
 
 
-def _corrupt_with_jones(obs, gains):
-    """Apply V -> J1 V J2^H with diagonal gain Jones matrices, using pol_conventions."""
+def _apply_row_jones(obs, j1, j2):
+    """Apply V -> J1 V J2^H with one Jones matrix per data row, using pol_conventions."""
     out = obs.copy()
     d = out.data
     vis = np.stack([[d['p1p1vis'], d['p1p2vis']],
                     [d['p2p1vis'], d['p2p2vis']]]).transpose(2, 0, 1)
-    j1 = np.array([pol_conventions.jones_matrix(*gains[t]) for t in d['t1']])
-    j2 = np.array([pol_conventions.jones_matrix(*gains[t]) for t in d['t2']])
     vis = pol_conventions.apply_jones_to_coherency(vis, j1, j2)
     d['p1p1vis'], d['p1p2vis'] = vis[:, 0, 0], vis[:, 0, 1]
     d['p2p1vis'], d['p2p2vis'] = vis[:, 1, 0], vis[:, 1, 1]
     return out
+
+
+def _corrupt_with_jones(obs, gains):
+    """Apply V -> J1 V J2^H with diagonal gain Jones matrices."""
+    j1 = np.array([pol_conventions.jones_matrix(*gains[t]) for t in obs.data['t1']])
+    j2 = np.array([pol_conventions.jones_matrix(*gains[t]) for t in obs.data['t2']])
+    return _apply_row_jones(obs, j1, j2)
 
 
 def _linear_obs(obs):
@@ -2209,3 +2221,251 @@ class TestApplycalForceSinglepol:
     def test_unknown_value_raises(self, obs_direct, unity_caltable):
         with pytest.raises(ValueError, match='force_singlepol must be'):
             unity_caltable.applycal(obs_direct, force_singlepol='Q')
+
+
+# ---------------------------------------------------------------------------
+# Section 15: applycal(apply_dterms=True) removes the leakage
+# ---------------------------------------------------------------------------
+
+def _random_site_dterms(sites, seed=SEED_DTERMS):
+    """{site: (d_p1, d_p2)} with complex D-terms of a few percent."""
+    rng = np.random.default_rng(seed)
+    return {s: DTERM_SCALE * (rng.normal(size=2) + 1j * rng.normal(size=2)) for s in sites}
+
+
+def _with_dterms(obs, dterms, frcal):
+    """Copy of obs with the given D-terms in its tarr, flagged dcal=False."""
+    out = obs.copy()
+    out.tarr = obs.tarr.copy()
+    for site, (d1, d2) in dterms.items():
+        out.tarr['d_p1'][out.tarr['site'] == site] = d1
+        out.tarr['d_p2'][out.tarr['site'] == site] = d2
+    out.dcal = False
+    out.frcal = frcal
+    return out
+
+
+def _leak(obs, frcal):
+    """obs with its tarr leakage, and field rotation if frcal is False, applied by the simulator."""
+    out = obs.copy()
+    out.data = simobs.add_jones_and_noise(obs, add_th_noise=False, dcal=False, frcal=frcal,
+                                          dterm_offset=0, verbose=False)
+    return out
+
+
+def _dterm_caltable(obs, scales, dterms):
+    """_scale_caltable plus a one-row D-term table for each site."""
+    gains = _scale_caltable(obs, scales, obs.tarr).gains
+    tables = {s: _dterm_table([0.0], d1, d2) for s, (d1, d2) in dterms.items()}
+    return _caltable(obs, gains, obs.tarr, tables)
+
+
+def _sorted(data):
+    return data[np.lexsort((data['t2'], data['t1'], data['time']))]
+
+
+def _assert_vis_close(data, expected):
+    data, expected = _sorted(data), _sorted(expected)
+    for slot in ('p1p1', 'p2p2', 'p1p2', 'p2p1'):
+        np.testing.assert_allclose(data[slot + 'vis'], expected[slot + 'vis'],
+                                   rtol=JONES_RTOL, atol=JONES_ATOL)
+
+
+def _test_obs(obs_pol_direct, array):
+    if array == 'circular':
+        return obs_pol_direct.switch_polrep('circ')
+    if array == 'linear':
+        return _linear_obs(obs_pol_direct)
+    # linear LMT and SMA sit on either side of baselines, so all four feed pairs occur
+    obs = _mixed_obs(obs_pol_direct, MIXED_XY_SITES)
+    feed = dict(zip(obs.tarr['site'], obs.tarr['feed_type']))
+    pairs = {feed[a] + feed[b] for a, b in zip(obs.data['t1'], obs.data['t2'])}
+    assert pairs == {'rlrl', 'rlxy', 'xyrl', 'xyxy'}
+    return obs
+
+
+class TestApplycalDterms:
+    """apply_dterms=True removes J = G(I+D) at each station."""
+
+    @pytest.mark.parametrize('frcal', [True, False])
+    def test_matches_apply_jones_inverse(self, obs_pol_direct, frcal):
+        """applycal and the simulator's inverse remove the same leakage."""
+        obs = obs_pol_direct.switch_polrep('circ')
+        dterms = _random_site_dterms(obs.tarr['site'])
+        leaked = _leak(_with_dterms(obs, dterms, frcal), frcal)
+        unit = {s: (1.0, 1.0) for s in obs.tarr['site']}
+
+        out = _dterm_caltable(leaked, unit, dterms).applycal(leaked, apply_dterms=True)
+        expected = simobs.apply_jones_inverse(leaked, dcal=False, frcal=frcal, verbose=False)
+        if not frcal:  # the reference also removes the field rotation
+            out.data = simobs.apply_jones_inverse(out, dcal=True, frcal=False, verbose=False)
+        _assert_vis_close(out.data, expected)
+
+    @pytest.mark.parametrize('array, frcal', [('circular', True), ('circular', False),
+                                              ('linear', False), ('mixed', False)])
+    def test_recovers_truth_under_gains(self, obs_pol_direct, array, frcal):
+        truth = _test_obs(obs_pol_direct, array)
+        dterms = _random_site_dterms(truth.tarr['site'])
+        truth = _with_dterms(truth, dterms, frcal)
+        gains = _random_site_gains(truth.tarr['site'])
+        corrupted = _corrupt_with_jones(_leak(truth, frcal), gains)
+
+        scales = {s: (1 / g1, 1 / g2) for s, (g1, g2) in gains.items()}
+        out = _dterm_caltable(corrupted, scales, dterms).applycal(
+            corrupted, interp='nearest', apply_dterms=True)
+        if not frcal:
+            out.data = simobs.apply_jones_inverse(out, dcal=True, frcal=False, verbose=False)
+        _assert_vis_close(out.data, truth.data)
+
+    def test_one_row_by_hand(self, obs_pol_direct):
+        """One output row against the inverse Jones written out slot by slot."""
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=False)
+        dterms = _random_site_dterms(obs.tarr['site'])
+        gains = _random_site_gains(obs.tarr['site'])
+        out = _dterm_caltable(obs, gains, dterms).applycal(obs, interp='nearest',
+                                                           apply_dterms=True)
+
+        row = _sorted(obs.data)[0]
+        out_row = _sorted(out.data)[0]
+        a1, a2 = (np.linalg.inv(pol_conventions.jones_matrix(1 / gains[t][0], 1 / gains[t][1],
+                                                             *dterms[t]))
+                  for t in (row['t1'], row['t2']))
+        slots = [['p1p1', 'p1p2'], ['p2p1', 'p2p2']]
+        for i in range(2):
+            for j in range(2):
+                vis = sum(a1[i, k] * row[slots[k][m] + 'vis'] * np.conj(a2[j, m])
+                          for k in range(2) for m in range(2))
+                var = sum(abs(a1[i, k])**2 * row[slots[k][m] + 'sigma']**2 * abs(a2[j, m])**2
+                          for k in range(2) for m in range(2))
+                np.testing.assert_allclose(out_row[slots[i][j] + 'vis'], vis, rtol=JONES_RTOL)
+                np.testing.assert_allclose(out_row[slots[i][j] + 'sigma'], np.sqrt(var),
+                                           rtol=JONES_RTOL)
+
+    @pytest.mark.parametrize('array', ['circular', 'linear', 'mixed'])
+    def test_zero_dterms_match_gains_only(self, obs_pol_direct, array):
+        obs = _with_dterms(_test_obs(obs_pol_direct, array), {}, frcal=False)
+        ct = _scale_caltable(obs, _random_site_gains(obs.tarr['site']), obs.tarr)
+        gains_only = _sorted(ct.applycal(obs, interp='nearest').data)
+        full = _sorted(ct.applycal(obs, interp='nearest', apply_dterms=True).data)
+        for slot in ('p1p1', 'p2p2', 'p1p2', 'p2p1'):
+            for field in ('vis', 'sigma'):
+                np.testing.assert_allclose(full[slot + field], gains_only[slot + field],
+                                           rtol=BIT_CLEAN_RTOL, atol=BIT_CLEAN_ATOL)
+
+    def test_interpolates_time_varying_table(self, obs_pol_direct):
+        """D-terms linear in time, sampled at the two ends of the track."""
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=False)
+        sites = obs.tarr['site']
+        d0 = _random_site_dterms(sites)
+        d1 = _random_site_dterms(sites, seed=SEED_DTERMS + 1)
+        t0, t1 = obs.data['time'].min(), obs.data['time'].max()
+
+        def dterms_at(site, t):
+            return d0[site] + (t - t0) / (t1 - t0) * (d1[site] - d0[site])
+
+        d = obs.data
+        j1, j2 = (np.array([pol_conventions.jones_matrix(1, 1, *dterms_at(s, t))
+                            for s, t in zip(d[key], d['time'])]) for key in ('t1', 't2'))
+        corrupted = _apply_row_jones(obs, j1, j2)
+
+        unit = {s: (1.0, 1.0) for s in sites}
+        tables = {s: _dterm_table([t0, t1], *zip(d0[s], d1[s])) for s in sites}
+        ct = _caltable(obs, _scale_caltable(obs, unit, obs.tarr).gains, obs.tarr, tables)
+        _assert_vis_close(ct.applycal(corrupted, apply_dterms=True).data, obs.data)
+
+    def test_one_row_table_holds_over_whole_track(self, obs_pol_direct):
+        """A one-row table far from the data still applies everywhere, with no NaNs."""
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=False)
+        dterms = _random_site_dterms(obs.tarr['site'])
+        unit = {s: (1.0, 1.0) for s in obs.tarr['site']}
+        gains = _scale_caltable(obs, unit, obs.tarr).gains
+        far = {s: _dterm_table([-100.0], *d) for s, d in dterms.items()}
+
+        out = _caltable(obs, gains, obs.tarr, far).applycal(obs, apply_dterms=True)
+        near = _dterm_caltable(obs, unit, dterms).applycal(obs, apply_dterms=True)
+        assert not np.any(np.isnan(out.data['p1p1vis']))
+        np.testing.assert_array_equal(_sorted(out.data), _sorted(near.data))
+
+    def test_site_without_table_uses_tarr(self, obs_pol_direct):
+        obs = obs_pol_direct.switch_polrep('circ')
+        dterms = _random_site_dterms(obs.tarr['site'])
+        obs = _with_dterms(obs, dterms, frcal=False)
+        unit = {s: (1.0, 1.0) for s in obs.tarr['site']}
+
+        from_tarr = _scale_caltable(obs, unit, obs.tarr).applycal(obs, apply_dterms=True)
+        from_tables = _dterm_caltable(obs, unit, dterms).applycal(obs, apply_dterms=True)
+        np.testing.assert_array_equal(_sorted(from_tarr.data), _sorted(from_tables.data))
+
+    @pytest.mark.parametrize('array, frcal', [('circular', True), ('linear', False)])
+    def test_stokes_input_matches_feed_basis(self, obs_pol_direct, array, frcal):
+        obs = _test_obs(obs_pol_direct, array)
+        dterms = _random_site_dterms(obs.tarr['site'])
+        leaked = _leak(_with_dterms(obs, dterms, frcal), frcal)
+        ct = _dterm_caltable(leaked, {s: (1.0, 1.0) for s in obs.tarr['site']}, dterms)
+
+        from_basis = ct.applycal(leaked, apply_dterms=True)
+        from_stokes = ct.applycal(leaked.switch_polrep('stokes'), apply_dterms=True)
+        assert from_stokes.polrep == 'stokes'
+        _assert_vis_close(from_stokes.switch_polrep(obs.polrep).data, from_basis.data)
+
+    @pytest.mark.parametrize('apply_dterms, dcal_in, dcal_out',
+                             [(False, False, False), (False, True, True), (True, False, True)])
+    def test_output_dcal(self, obs_pol_direct, apply_dterms, dcal_in, dcal_out):
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=True)
+        obs.dcal = dcal_in
+        ct = _scale_caltable(obs, {s: (1.0, 1.0) for s in obs.tarr['site']}, obs.tarr)
+        assert ct.applycal(obs, apply_dterms=apply_dterms).dcal is dcal_out
+
+    def test_raises_when_dcal_already_true(self, obs_pol_direct):
+        obs = obs_pol_direct.switch_polrep('circ')
+        assert obs.dcal
+        ct = _scale_caltable(obs, {}, obs.tarr)
+        with pytest.raises(ValueError, match='set obs.dcal = False'):
+            ct.applycal(obs, apply_dterms=True)
+
+    @pytest.mark.parametrize('array', ['linear', 'mixed'])
+    def test_frcal_on_linear_feeds_raises(self, obs_pol_direct, array):
+        obs = _with_dterms(_test_obs(obs_pol_direct, array), {}, frcal=True)
+        ct = _scale_caltable(obs, {}, obs.tarr)
+        with pytest.raises(NotImplementedError, match='applycal: .*circular feeds'):
+            ct.applycal(obs, apply_dterms=True)
+
+    def test_no_leakage_warning_when_applied(self, obs_pol_direct):
+        obs = _with_dterms(obs_pol_direct.switch_polrep('circ'), {}, frcal=False)
+        dterms = _random_site_dterms(obs.tarr['site'])
+        ct = _dterm_caltable(obs, {s: (1.0, 1.0) for s in obs.tarr['site']}, dterms)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            ct.applycal(obs, apply_dterms=True)
+        assert not [w for w in caught if 'apply_dterms is False' in str(w.message)]
+
+
+class TestApplycalIgnoredTarrDterms:
+    """apply_dterms=True warns when the obs tarr holds other D-terms than the cal table's."""
+
+    @staticmethod
+    def _ignored_warnings(obs, ct):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            ct.applycal(obs, apply_dterms=True)
+        return [str(w.message) for w in caught if 'are ignored' in str(w.message)]
+
+    def test_warns_naming_sites_that_differ(self, obs_pol_direct):
+        obs = obs_pol_direct.switch_polrep('circ')
+        sites = list(obs.tarr['site'])
+        table_dterms = _random_site_dterms(sites)
+        obs_dterms = _random_site_dterms(sites[:2], seed=SEED_DTERMS + 1)
+        obs = _with_dterms(obs, obs_dterms, frcal=False)
+        ct = _dterm_caltable(obs, {s: (1.0, 1.0) for s in sites}, table_dterms)
+
+        messages = self._ignored_warnings(obs, ct)
+        assert len(messages) == 1
+        assert ', '.join(sorted(sites[:2])) in messages[0]
+
+    @pytest.mark.parametrize('obs_has_dterms', [False, True])
+    def test_silent_when_zero_or_equal(self, obs_pol_direct, obs_has_dterms):
+        obs = obs_pol_direct.switch_polrep('circ')
+        dterms = _random_site_dterms(obs.tarr['site'])
+        obs = _with_dterms(obs, dterms if obs_has_dterms else {}, frcal=False)
+        ct = _dterm_caltable(obs, {s: (1.0, 1.0) for s in obs.tarr['site']}, dterms)
+        assert self._ignored_warnings(obs, ct) == []

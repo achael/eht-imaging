@@ -29,6 +29,7 @@ import ehtim.const_def as ehc
 import ehtim.io.load
 import ehtim.io.save
 import ehtim.observing.obs_helpers as obsh
+from ehtim.observing import pol_conventions
 from ehtim.warnings import MixedPolConventionWarning
 
 ##################################################################################################
@@ -563,7 +564,7 @@ class Caltable:
                         dterm_reduce_method=self.dterm_reduce_method)
 
     def applycal(self, obs, interp='linear', extrapolate=None,
-                 force_singlepol=False):
+                 force_singlepol=False, apply_dterms=False):
         """Apply the calibration table to an observation.
 
            The gains are applied in the array's own feed basis: circular for an
@@ -580,6 +581,15 @@ class Caltable:
            gains, so X and Y gains that differ can only approximate the corruption.
            applycal warns when this happens.
 
+           With apply_dterms=True the gains and then the leakage are removed, inverting
+           J = G(I+D) for each station. Each site's D-term table is interpolated on its own
+           time axis, a one-row table holds for the whole track, and a site without a table
+           uses its value in the caltable's tarr. On frcal=True data the D-terms are rotated
+           by twice the field rotation angle first, as in apply_jones_inverse; this is only
+           supported for circular feeds. The corrected slots mix, so a missing slot leaves
+           the whole row NaN, and the sigmas are propagated through |J^-1| assuming the four
+           slots have independent errors. The output has dcal=True.
+
            Args:
                obs (Obsdata): The observation  with data to be calibrated
                interp (str): Interpolation method ('linear','nearest','cubic')
@@ -587,6 +597,7 @@ class Caltable:
                force_singlepol (str): 'R', 'X' or 'p1' uses each station's first-feed gain
                                       for both feeds; 'L', 'Y' or 'p2' uses the second.
                                       'R'/'L' need an all-'rl' array, 'X'/'Y' an all-'xy' one.
+               apply_dterms (bool): If True, also remove the leakage. Raises if obs.dcal is True.
 
            Returns:
                (Obsdata): the calibrated Obsdata object
@@ -596,10 +607,14 @@ class Caltable:
         if not all(np.array_equal(self.tarr[n], obs.tarr[n]) for n in fields):
             raise Exception("The telescope array in the Caltable is not the same as in the Obsdata")
 
-        if self.dterms:
+        if apply_dterms and obs.dcal:
+            raise ValueError("applycal: obs.dcal is True, so the leakage is marked as already "
+                             "removed; set obs.dcal = False if it is still in the data.")
+
+        if self.dterms and not apply_dterms:
             warnings.warn(
                 "This cal table carries time-dependent D-terms for "
-                f"{', '.join(sorted(self.dterms))}, but applycal corrects gains only: "
+                f"{', '.join(sorted(self.dterms))}, but apply_dterms is False: "
                 "the leakage is left in the data.",
                 MixedPolConventionWarning, stacklevel=2)
 
@@ -618,6 +633,12 @@ class Caltable:
             cal_polrep = 'mixed'
         else:
             raise NotImplementedError(f"applycal supports only 'rl' and 'xy' feeds, got {feeds}")
+
+        # same limit as make_jones: the rotated leakage is only derived for circular feeds
+        if apply_dterms and obs.frcal and feeds != {'rl'}:
+            raise NotImplementedError(
+                "applycal: apply_dterms=True on frcal=True data is only supported for "
+                "circular feeds; for linear or mixed feeds use frcal=False data.")
 
         singlepol = {False: None, None: None, 'R': 'p1', 'L': 'p2', 'X': 'p1', 'Y': 'p2',
                      'p1': 'p1', 'p2': 'p2'}
@@ -656,6 +677,33 @@ class Caltable:
                                               fill_value=fill_value, bounds_error=False)
             p2interp[site] = relaxed_interp1d(time_mjd, self.gains[site]['p2scale'], kind=interp,
                                               fill_value=fill_value, bounds_error=False)
+
+        dinterp = {}
+        if apply_dterms:
+            for row in self.tarr:
+                site = row['site']
+                if site in self.dterms:
+                    table = self.dterms[site]
+                    time_mjd = table['time'] / 24.0 + self.mjd
+                    dvals = (table['d_p1'], table['d_p2'])
+                else:  # no D-term table: the tarr value holds for the whole track
+                    time_mjd = [0.0]
+                    dvals = ([row['d_p1']], [row['d_p2']])
+                dinterp[site] = [_track_interp1d(time_mjd, d, kind=interp, fill_value=fill_value,
+                                                 bounds_error=False) for d in dvals]
+
+            # the obs tarr D-terms are not used; say so when they differ from the applied ones
+            ignored = []
+            for row in obs.tarr:
+                own = self.tarr[self.tkey[row['site']]]
+                if ((row['d_p1'] or row['d_p2'])
+                        and (row['d_p1'] != own['d_p1'] or row['d_p2'] != own['d_p2'])):
+                    ignored.append(row['site'])
+            if ignored:
+                warnings.warn(
+                    f"applycal: obs.tarr D-terms for {', '.join(sorted(ignored))} differ from the cal "
+                    "table's and are ignored; the cal table's D-terms are applied.",
+                    MixedPolConventionWarning, stacklevel=2)
 
         # field rotation does not commute with unequal X/Y gains, so a diagonal
         # gain table only approximates the corruption on frcal=True linear data
@@ -698,6 +746,11 @@ class Caltable:
                 p1scale1 = p2scale1
                 p1scale2 = p2scale2
 
+            if apply_dterms:
+                datatable.append(_remove_jones(obs, bl_obs, time_mjd, dinterp,
+                                               (p1scale1, p2scale1), (p1scale2, p2scale2)))
+                continue
+
             p1p1scale = p1scale1 * p1scale2.conj()
             p2p2scale = p2scale1 * p2scale2.conj()
             p1p2scale = p1scale1 * p2scale2.conj()
@@ -722,7 +775,8 @@ class Caltable:
                                        np.array(datatable), obs.tarr,
                                        polrep=obs.polrep, scantable=obs.scans, source=obs.source,
                                        mjd=obs.mjd, ampcal=obs.ampcal, phasecal=obs.phasecal,
-                                       opacitycal=obs.opacitycal, dcal=obs.dcal,
+                                       opacitycal=obs.opacitycal,
+                                       dcal=obs.dcal or apply_dterms,
                                        frcal=obs.frcal, timetype=obs.timetype)
         if orig_polrep != cal_polrep:
             calobs = calobs.switch_polrep(orig_polrep)
@@ -1167,12 +1221,8 @@ def make_caltable(obs, gains, sites, times):
 
 
 def relaxed_interp1d(x, y, **kwargs):
-    # TODO: the single-row fallback below invents a flat segment of half-width
-    # 0.5 in whatever units x carries -- half an hour for merge, which
-    # interpolates in raw hours, half a day for applycal, which interpolates in
-    # MJD. Harmless while it only ever pads a stray one-row gain table, but a
-    # time-constant D-term table is one row by construction, so the width stops
-    # being incidental as soon as leakage is interpolated. Make it explicit then.
+    # a single row becomes a flat segment of half-width 0.5 in the units of x;
+    # D-terms use _track_interp1d instead, where one row holds for all time
     try:
         len(x)
     except TypeError:
@@ -1182,6 +1232,49 @@ def relaxed_interp1d(x, y, **kwargs):
         x = np.array([-0.5, 0.5]) + x[0]
         y = np.array([1.0, 1.0]) * y[0]
     return scipy.interpolate.interp1d(x, y, **kwargs)
+
+
+def _track_interp1d(x, y, **kwargs):
+    """Like relaxed_interp1d, but a single row is constant over the whole track."""
+    if len(x) == 1:
+        value = complex(y[0])
+        return lambda t: np.full(np.shape(t), value, dtype=complex)
+    return relaxed_interp1d(x, y, **kwargs)
+
+
+def _remove_jones(obs, bl_obs, time_mjd, dinterp, scales1, scales2):
+    """Remove the gains and leakage J = G(I+D) from one baseline's data table."""
+    if obs.frcal:
+        ang = obs.unpack_dat(bl_obs, ['el1', 'el2', 'par_ang1', 'par_ang2'], ang_unit='rad')
+
+    jinv = []
+    for k, scales in ((1, scales1), (2, scales2)):
+        site = bl_obs[f't{k}'][0]
+        row = obs.tarr[obs.tkey[site]]
+        fr_d = 0.0
+        if obs.frcal:  # field rotation is already out, so the leakage is rotated by twice its angle
+            fr_d = 2.0 * (row['fr_elev'] * ang[f'el{k}'] + row['fr_par'] * ang[f'par_ang{k}']
+                          + row['fr_off'] * ehc.DEGREE)
+        d_p1, d_p2 = (f(time_mjd) for f in dinterp[site])
+        # the caltable stores inverse gains, so G = diag(1/p1scale, 1/p2scale)
+        J = pol_conventions.assemble_jones(1.0 / scales[0], 1.0 / scales[1], d_p1, d_p2,
+                                           row['feed_type'], 0.0, fr_d)
+        jinv.append(np.linalg.inv(np.broadcast_to(J, (len(bl_obs), 2, 2))))
+    j1inv, j2inv_h = jinv[0], np.conj(np.swapaxes(jinv[1], -1, -2))
+
+    slots = [['p1p1', 'p1p2'], ['p2p1', 'p2p2']]
+    vis = np.stack([np.stack([bl_obs[s + 'vis'] for s in r], -1) for r in slots], -2)
+    var = np.stack([np.stack([bl_obs[s + 'sigma']**2 for s in r], -1) for r in slots], -2)
+    vis = j1inv @ vis @ j2inv_h
+    # each corrected slot sums all four, weighted by |J1^-1|^2 and |J2^-1|^2
+    var = np.abs(j1inv)**2 @ var @ np.abs(j2inv_h)**2
+
+    bl_obs = bl_obs.copy()
+    for i in range(2):
+        for j in range(2):
+            bl_obs[slots[i][j] + 'vis'] = vis[:, i, j]
+            bl_obs[slots[i][j] + 'sigma'] = np.sqrt(var[:, i, j])
+    return bl_obs
 
 
 def plot_tarr_dterms(tarr, keys=None, label=None, legend=True, clist=ehc.SCOLORS,
