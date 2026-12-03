@@ -18,6 +18,16 @@ jax = pytest.importorskip("jax")
 pytest.importorskip("optax")
 
 
+def _has_gpu():
+    try:
+        return len(jax.devices("gpu")) > 0
+    except RuntimeError:
+        return False
+
+
+requires_gpu = pytest.mark.skipif(not _has_gpu(), reason="no CUDA GPU available")
+
+
 def _imager(obs, gauss_im, prior, ttype="direct"):
     return eh.imager.Imager(obs, prior, prior_im=prior, flux=gauss_im.total_flux(),
                             data_term={"vis": 1}, reg_term={"simple": 1, "tv": 1},
@@ -83,15 +93,14 @@ def test_survey_batch_matches_single(obs_direct, gauss_im, gauss_prior):
         assert np.allclose(objs[b], o1[0], rtol=1e-6)
 
 
-@pytest.mark.parametrize("ttype", ["direct", "nfft"])
-def test_survey_float32(ttype, obs_direct, obs_nfft, gauss_im, gauss_prior):
-    """With jax's 64-bit mode off, the survey runs in float32 without x64 warnings and matches float64."""
+def _survey_in_both_precisions(obs, gauss_im, gauss_prior, ttype, device=None):
+    """Survey images in float64 and float32, their relative difference, and the float32 run's warnings."""
     from ehtim.imaging.survey_gpu import run_survey_gpu
-    obs = obs_direct if ttype == "direct" else obs_nfft
     grid = {"tv": np.array([10.0, 30.0])}   # well regularized, so both precisions should agree closely
 
     def run():
-        return run_survey_gpu(_imager(obs, gauss_im, gauss_prior, ttype), weight_grid=grid, maxit=20)[0]
+        return run_survey_gpu(_imager(obs, gauss_im, gauss_prior, ttype), weight_grid=grid,
+                              maxit=20, device=device)[0]
 
     im64 = run()
     jax.config.update("jax_enable_x64", False)
@@ -101,10 +110,27 @@ def test_survey_float32(ttype, obs_direct, obs_nfft, gauss_im, gauss_prior):
             im32 = run()
     finally:
         jax.config.update("jax_enable_x64", True)
+    rel = np.linalg.norm(im32 - im64, axis=1) / np.linalg.norm(im64, axis=1)
+    return im32, rel, caught
+
+
+@pytest.mark.parametrize("ttype", ["direct", "nfft"])
+def test_survey_float32(ttype, obs_direct, obs_nfft, gauss_im, gauss_prior):
+    """With jax's 64-bit mode off, the survey runs in float32 without x64 warnings and matches float64."""
+    obs = obs_direct if ttype == "direct" else obs_nfft
+    im32, rel, caught = _survey_in_both_precisions(obs, gauss_im, gauss_prior, ttype)
     assert not [str(w.message) for w in caught if "x64" in str(w.message)]
     assert im32.dtype == np.float32
-    rel = np.linalg.norm(im32 - im64, axis=1) / np.linalg.norm(im64, axis=1)
     assert np.all(rel < 1e-2), f"float32 and float64 images differ by {rel}"
+
+
+@pytest.mark.gpu
+@requires_gpu
+def test_survey_float32_on_gpu_is_not_tf32(obs_direct, gauss_im, gauss_prior):
+    """A float32 direct survey on the GPU stays close to float64, which TF32 matrix products would not."""
+    _, rel, _ = _survey_in_both_precisions(obs_direct, gauss_im, gauss_prior, "direct",
+                                           device=jax.devices("gpu")[0])
+    assert np.all(rel < 2e-3), f"float32 and float64 images differ by {rel}"
 
 
 def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):

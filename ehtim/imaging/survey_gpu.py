@@ -86,7 +86,9 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
         image = transform_imarr(unpack_imarr(x, init_d, which_solve), transforms, which_solve)
         return image, val, chisq_dict(image)
 
-    images, objval, chisqs = jax.jit(jax.vmap(reconstruct))(hparams)
+    # jax's default runs float32 matrix products in TF32 on recent NVIDIA GPUs (about 3 digits)
+    with jax.default_matmul_precision("highest"):
+        images, objval, chisqs = jax.jit(jax.vmap(reconstruct))(hparams)
     grid = {(f"rp_{n[1]}" if isinstance(n, tuple) else n): v for n, v in swept.items()}
     return (np.asarray(images), np.asarray(objval), grid,
             {k: np.asarray(v) for k, v in chisqs.items()})
@@ -104,7 +106,9 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     and in float32 otherwise. float32 is much faster on GPUs with slow float64, which includes
     most workstation cards. It gives about the same images, except at weakly regularized grid
     points, where even two float64 optimizers give different images. To run in float32 after
-    turning 64-bit mode on, call ``jax.config.update('jax_enable_x64', False)`` first.
+    turning 64-bit mode on, call ``jax.config.update('jax_enable_x64', False)`` first. Matrix
+    products run in full float32, not in the faster but less precise TF32 that jax uses by
+    default on recent NVIDIA GPUs.
 
     Parameters
     ----------
