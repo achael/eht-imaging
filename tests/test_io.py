@@ -38,6 +38,27 @@ def test_load_obs_uvfits_speedups_matches_default(path, polrep):
     np.testing.assert_array_equal(obs_legacy.tarr, obs_fast.tarr)
 
 
+def test_load_obs_uvfits_speedups_no_inttim_flagged_row(tmp_path, obs_direct):
+    """speedups loads a file with no INTTIM column and a flagged row like the old path."""
+    full = str(tmp_path / "full.uvfits")
+    path = str(tmp_path / "no_inttim.uvfits")
+    obs_direct.save_uvfits(full)
+    with fits.open(full) as h:
+        gd = h[0].data
+        dat = np.array(gd["DATA"])
+        dat[0, ..., 2] = 0.0  # zero the first row's weights so the loader drops it
+        keep = [i for i, name in enumerate(gd.parnames) if name != "INTTIM"]
+        h[0].data = fits.GroupData(dat, parnames=[gd.parnames[i] for i in keep],
+                                   pardata=[gd.par(i) for i in keep], bitpix=-32)
+        h.writeto(path)
+    with fits.open(path) as h:
+        assert "INTTIM" not in h[0].data.parnames
+    obs_legacy = load.load_obs_uvfits(path, polrep="circ", speedups=False)
+    obs_fast = load.load_obs_uvfits(path, polrep="circ", speedups=True)
+    assert len(obs_fast.data) == len(load.load_obs_uvfits(full, polrep="circ").data) - 1
+    np.testing.assert_array_equal(obs_legacy.data, obs_fast.data)
+
+
 @pytest.mark.parametrize("short,long", [("L", "LL"), ("R", "RR")])
 def test_load_obs_uvfits_force_singlepol_long_names(short, long, tmp_path, obs_direct):
     """force_singlepol accepts 'LL'/'RR' as well as 'L'/'R'."""

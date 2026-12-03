@@ -1397,7 +1397,7 @@ def load_obs_uvfits(filename, polrep='stokes', flipbl=False,
     try:
         tints = data['INTTIM'][mask]
     except KeyError:
-        tints = np.zeros(len(mask))
+        tints = np.zeros(len(times))
 
     # Sites - add names
     t1c = data['BASELINE'][mask].astype(int) // 256
