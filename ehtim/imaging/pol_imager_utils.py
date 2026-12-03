@@ -1346,7 +1346,7 @@ def _finite_rows(data_arr, dfield, sfield):
     keep = np.isfinite(data_arr[dfield]) & np.isfinite(data_arr[sfield])
     ndrop = len(keep) - np.count_nonzero(keep)
     if ndrop:
-        warnings.warn(f"{dfield}: dropped {ndrop} of {len(keep)} rows with missing data or sigma",
+        warnings.warn(f"{dfield}: dropped {ndrop} of {len(keep)} data points with missing data or sigma",
                       ehw.PolDataNaNWarning, stacklevel=3)
     return data_arr[keep]
 

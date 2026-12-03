@@ -3343,7 +3343,7 @@ class TestPolChisqdataKwargs:
 
 
 class TestPolChisqdataNaNRows:
-    """Pol data terms drop rows with missing data, like the Stokes I terms do.
+    """Pol data terms drop rows with missing data, like the Stokes I vis and amp terms do.
 
     Real data can lack cross-hand correlations on some rows, as in the CASA-calibrated
     set of the 2017 M87 polarization release.
@@ -3377,7 +3377,7 @@ class TestPolChisqdataNaNRows:
             args = (obs_missing, gauss_im_pol)
         nrows = len(obs_missing.data) * (2 if conj else 1)
         ndrop = ndrop * (2 if conj else 1)
-        with pytest.warns(ehw.PolDataNaNWarning, match=f"dropped {ndrop} of {nrows} rows"):
+        with pytest.warns(ehw.PolDataNaNWarning, match=f"dropped {ndrop} of {nrows} data points"):
             data, sigma, A = fn(*args)
         assert len(data) == len(sigma) == nrows - ndrop
         assert np.all(np.isfinite(data)) and np.all(np.isfinite(sigma))
