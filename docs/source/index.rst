@@ -93,6 +93,9 @@ such as a parameter survey, see ``ehtim.imaging.survey_gpu.run_survey_gpu``.
     pip install "ehtim[jax]"   # JAX on CPU
     pip install "ehtim[gpu]"   # JAX with CUDA 12
 
+The jax-finufft wheel on PyPI is CPU-only, so ``ttype='nfft'`` on the GPU needs the CUDA build of
+jax-finufft described in ``tutorials/ehtim_tutorial_jax.ipynb``.
+
 Documentation and Tutorials
 ---------------------------
 Documentation is  `here <https://achael.github.io/eht-imaging>`_.
