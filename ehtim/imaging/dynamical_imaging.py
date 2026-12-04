@@ -48,7 +48,7 @@ from ehtim.imaging.imager_utils import (
     regularizer,
     regularizergrad,
 )
-from ehtim.observing.obs_helpers import ticks
+from ehtim.observing.obs_helpers import check_ttype, ticks
 
 Fast_Convolve = True # This option will not wrap the convolution around the image
 
@@ -1171,6 +1171,9 @@ minimizer_method = 'L-BFGS-B', update_interval = 1
     """
 
     global A1_List, A2_List, A3_List, data1_List, data2_List, data3_List, sigma1_List, sigma2_List, sigma3_List
+
+    # Check here, since the chisqdata calls below swallow their errors
+    check_ttype(ttype)
 
     # Make a list of frames if a movie is passed
     if isinstance(init_ims, list):

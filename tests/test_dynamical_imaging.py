@@ -1,4 +1,4 @@
-"""Rectangular-image (xdim != ydim) regression tests for dynamical_imaging.
+"""Tests for dynamical_imaging, mostly rectangular-image (xdim != ydim) regressions.
 
 Locks in the (ydim, xdim) reshape contract on the public image-operation
 and averaging entry points so future shape-sensitive changes regress
@@ -162,6 +162,15 @@ class TestStaticRegularizer:
         with pytest.raises(ValueError):
             di.static_regularizer_gradient(frames, priors, masks, flux, psize,
                                            stype="tv")
+
+
+class TestTtypeCheck:
+    """The ttype check at the top of dynamical_imaging."""
+
+    def test_fast_ttype_raises(self, obs_direct, gauss_im):
+        """ttype='fast' raises instead of imaging without the data terms."""
+        with pytest.raises(ValueError, match="removed in ehtim 2.0"):
+            di.dynamical_imaging([obs_direct], [gauss_im], gauss_im, ttype="fast", maxit=1)
 
 
 class TestContPlotter:
