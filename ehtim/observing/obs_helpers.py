@@ -1615,7 +1615,7 @@ def nufft2_backend(imvec, nfft_info):
         nfft_info.plan.trafo()
         return nfft_info.plan.f.copy()
     else:
-        # jax_finufft autodiffs the transform; the finufft plan is not used here.
+        # jax_finufft autodiffs the transform; only the plan's thread count is used here.
         transform = getattr(nfft_info, "_sharded_transform", None)
         if transform is not None:
             # multi-GPU: imaging.sharding injects a custom_vjp sharded transform here --
