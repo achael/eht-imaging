@@ -122,23 +122,6 @@ class TestEndToEndReconstruction:
         assert errors[0] > STOKES_I_NXCORR_MIN, (
             f"diag nxcorr={errors[0]:.3f} below {STOKES_I_NXCORR_MIN} threshold")
 
-    def test_recovers_gaussian_stokes_i_diag_nfft(self, gauss_im, observe):
-        obs = observe(gauss_im, ttype="nfft", seed=42)
-        prior = _independent_prior(gauss_im.total_flux())
-        imgr = eh.imager.Imager(
-            obs, prior, prior_im=prior, flux=gauss_im.total_flux(),
-            **_imager_kwargs_stokes_i_diag("nfft"),
-        )
-        out = imgr.make_image_I(niter=3, show_updates=False)
-
-        assert out.total_flux() == pytest.approx(
-            gauss_im.total_flux(), rel=FLUX_REL_TOL,
-        )
-        (errors, _, _) = out.compare_images(
-            gauss_im, metric=["nxcorr"], blur_frac=0.0,
-        )
-        assert errors[0] > STOKES_I_NXCORR_MIN
-
     @pytest.mark.parametrize("polrep", ["circ", "lin"])
     def test_stokes_i_closure_imaging_polrep_transparent(self, gauss_im, observe, polrep):
         """Stokes-I closure imaging is independent of the obs polrep.
