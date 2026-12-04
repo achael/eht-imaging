@@ -20,6 +20,7 @@
 
 
 import datetime
+import os
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -113,7 +114,7 @@ def imgsum(im_or_mov, obs, obs_uncal, outname, outdir='.', title='imgsum', comme
         for key in snrcut_dict.keys():
             snrcut_dict[key] = snrcut
 
-    with PdfPages(outname) as pdf:
+    with PdfPages(os.path.join(outdir, outname)) as pdf:
         titlestr = f'Summary Sheet for {im_or_mov.source} on MJD {im_or_mov.mjd}'
 
         # pdf metadata
@@ -851,7 +852,7 @@ def imgsum_pol(im, obs, obs_uncal, outname,
     if(np.any(im.ivec == 0)):
         im.ivec += 1.e-50*np.max(im.ivec)
 
-    with PdfPages(outname) as pdf:
+    with PdfPages(os.path.join(outdir, outname)) as pdf:
         titlestr = f'Summary Sheet for {im.source} on MJD {im.mjd}'
 
         # pdf metadata

@@ -30,3 +30,27 @@ def test_imgsum_pol_reports_the_pvis_chisq(monkeypatch, capsys, tmp_path, gauss_
     calibrated, uncalibrated = (float(x) for x in printed["chi^2 pvis"].split())
     assert calibrated == pytest.approx(want, abs=0.006)
     assert uncalibrated == pytest.approx(want, abs=0.006)
+
+
+@pytest.mark.parametrize("pol", [False, True])
+def test_summary_pdf_goes_into_outdir(monkeypatch, tmp_path, gauss_im, obs_direct, gauss_im_pol,
+                                      obs_pol_direct, pol):
+    """imgsum and imgsum_pol write the PDF into outdir, not the working directory."""
+    rc = plt.rc
+    monkeypatch.setattr(plt, "rc", lambda group, **kw: None if group == "text" else rc(group, **kw))
+    outdir, cwd = tmp_path / "out", tmp_path / "cwd"
+    outdir.mkdir()
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    with matplotlib.rc_context():
+        if pol:
+            summary_plots.imgsum_pol(gauss_im_pol, obs_pol_direct, obs_pol_direct, "summary.pdf",
+                                     outdir=str(outdir), dtermplots=False, mplots=False,
+                                     pplots=False, qplots=False, uplots=False)
+        else:
+            summary_plots.imgsum(gauss_im, obs_direct, obs_direct, "summary.pdf", outdir=str(outdir),
+                                 gainplots=False, ampplots=False, cphaseplots=False,
+                                 campplots=False)
+    plt.close("all")
+    assert (outdir / "summary.pdf").exists()
+    assert not (cwd / "summary.pdf").exists()
