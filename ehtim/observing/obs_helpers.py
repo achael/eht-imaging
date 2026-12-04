@@ -1565,8 +1565,8 @@ class NFFTInfo:
     eps is the requested relative accuracy of the NFFT.
 
     nthreads is the number of threads finufft may use per transform; 0 chooses it from
-    the transform size, never above OMP_NUM_THREADS if that is set. Only these finufft
-    plans use it; the jax path does not.
+    the transform size, never above OMP_NUM_THREADS if that is set. The jax path uses the
+    same count, plan.nthreads, on the CPU; it has no effect on a GPU.
 
     npad and p_rad are accepted for backwards compatibility with the
     old pynfft.NFFT implementation but are unused under finufft, which
@@ -1591,7 +1591,7 @@ class NFFTInfo:
         self.eps = eps
         self.nthreads = nthreads
         self.uv_finufft = uv_finufft  # (-pi, pi] nonuniform points, for jax_finufft.nufft2
-        # plan is the stateful finufft plan (numpy path only); jax uses uv_finufft.
+        # plan is the stateful finufft plan (numpy path); jax uses uv_finufft and plan.nthreads.
         self.plan = FINUFFTPlan(self.xdim, self.ydim, uv_finufft, eps=eps, nthreads=nthreads)
 
         phases = np.exp(-1j*np.pi*(uv_scaled[:, 0] + uv_scaled[:, 1]))
@@ -1623,9 +1623,10 @@ def nufft2_backend(imvec, nfft_info):
             # replaced by an explicit forward nufft1 (see make_sharded_value_and_grad).
             return transform(f_hat.astype(xp.complex128))
         from jax_finufft import nufft2
+        from jax_finufft.options import Opts
         uvf = nfft_info.uv_finufft
         return nufft2(f_hat.astype(xp.complex128), uvf[:, 0], uvf[:, 1],
-                      iflag=-1, eps=nfft_info.eps)
+                      iflag=-1, eps=nfft_info.eps, opts=Opts(nthreads=nfft_info.plan.nthreads))
 
 
 class SamplerInfo:
