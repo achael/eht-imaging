@@ -2609,7 +2609,7 @@ class Image:
         return im_new
 
     def sample_uv(self, uv, polrep_obs='stokes',
-                  sgrscat=False,  ttype='nfft',
+                  sgrscat=False,  ttype='nfft', *,
                   fft_pad_factor=2,
                   zero_empty_pol=True, verbose=True):
         """Sample the image on the selected uv points without creating an Obsdata object.
@@ -2637,7 +2637,7 @@ class Image:
                                  zero_empty_pol=zero_empty_pol, verbose=verbose)
         return data
 
-    def observe_same_nonoise(self, obs, sgrscat=False, ttype="nfft",
+    def observe_same_nonoise(self, obs, sgrscat=False, ttype="nfft", *,
                              fft_pad_factor=2,
                              zero_empty_pol=True, verbose=True):
         """Observe the image on the same baselines as an existing observation  without noise.

@@ -291,6 +291,11 @@ class TestSampleVisTtypeParity:
 class TestSampleVisBranches:
     """Direct coverage of sample_vis flags and error paths."""
 
+    def test_options_after_ttype_are_keyword_only(self, asymmetric_image):
+        """Passing the arguments after ttype by position raises a TypeError."""
+        with pytest.raises(TypeError):
+            os_sim.sample_vis(asymmetric_image, np.array([[1e9, 1e9]]), False, "stokes", "direct", 2)
+
     def test_invalid_uv_shape_raises(self, asymmetric_image):
         with pytest.raises(Exception, match="list of pairs"):
             os_sim.sample_vis(asymmetric_image, np.zeros((10, 3)), ttype="direct")

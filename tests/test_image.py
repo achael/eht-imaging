@@ -893,6 +893,12 @@ def test_sample_uv_fast_raises(gauss_im):
         gauss_im.sample_uv(np.array([[0.0, 0.0]]), ttype="fast", verbose=False)
 
 
+def test_sample_uv_options_after_ttype_are_keyword_only(gauss_im):
+    """Passing the arguments after ttype by position raises a TypeError."""
+    with pytest.raises(TypeError):
+        gauss_im.sample_uv(np.array([[0.0, 0.0]]), "stokes", False, "direct", 2)
+
+
 def test_observe_same_nonoise_matches_obs_baselines(gauss_im, obs_direct):
     out = gauss_im.observe_same_nonoise(obs_direct, ttype="direct",
                                          verbose=False)
@@ -934,6 +940,12 @@ def test_observe_same_nonoise_bad_ttype_raises(gauss_im, obs_direct):
 def test_observe_same_nonoise_fast_raises(gauss_im, obs_direct):
     with pytest.raises(ValueError, match="removed in ehtim 2.0"):
         gauss_im.observe_same_nonoise(obs_direct, ttype="fast", verbose=False)
+
+
+def test_observe_same_nonoise_options_after_ttype_are_keyword_only(gauss_im, obs_direct):
+    """Passing the arguments after ttype by position raises a TypeError."""
+    with pytest.raises(TypeError):
+        gauss_im.observe_same_nonoise(obs_direct, False, "direct", 2)
 
 
 def test_observe_creates_obsdata(gauss_im, eht_array):

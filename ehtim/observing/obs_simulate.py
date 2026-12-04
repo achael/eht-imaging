@@ -179,7 +179,7 @@ def make_uvpoints(array, ra, dec, rf, bw, tint, tadv, tstart, tstop,
 
 
 def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
-               ttype="nfft", fft_pad_factor=2, zero_empty_pol=True, verbose=True):
+               ttype="nfft", *, fft_pad_factor=2, zero_empty_pol=True, verbose=True):
     """Observe a image on given baselines with no noise.
 
        Args:
