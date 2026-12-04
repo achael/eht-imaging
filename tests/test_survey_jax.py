@@ -177,6 +177,13 @@ def test_survey_float32_x0_in_64bit_mode(ttype, obs_direct, obs_nfft, gauss_im, 
     np.testing.assert_allclose(from_32, from_64, rtol=1e-10, atol=1e-12 * np.abs(from_64).max())
 
 
+def test_survey_rejects_terms_the_imager_does_not_use(obs_direct, gauss_im, gauss_prior):
+    """A weight_grid key that isn't one of the Imager's terms raises instead of being ignored."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    with pytest.raises(ValueError, match=r"got \['l1'\]"):
+        run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior), weight_grid={"l1": [1.0, 10.0]})
+
+
 def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):
     from ehtim.imaging.survey_gpu import run_survey_gpu
     imgr = _imager(obs_direct, gauss_im, gauss_prior)

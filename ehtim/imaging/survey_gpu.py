@@ -123,7 +123,8 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
         Provides the static structure (data, config, prior, active terms). Restored on return.
     weight_grid : dict, optional
         {term_name: 1-D array} sweeping dat_term / reg_term weights, e.g.
-        {"tv": [0, 1, 10, 100], "simple": [1, 10, 100]}.
+        {"tv": [0, 1, 10, 100], "simple": [1, 10, 100]}. Each key must be a data or
+        regularizer term the Imager already uses; any other key raises ValueError.
     regparam_grid : dict, optional
         {field: 1-D array} sweeping RegParams scalars, e.g. {"flux": [0.4, 0.5, 0.6]}.
     prior_fwhm : sequence of float, optional
@@ -168,6 +169,10 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
 
     weight_grid = weight_grid or {}
     regparam_grid = regparam_grid or {}
+    unknown = sorted(set(weight_grid) - set(imgr.dat_term_next) - set(imgr.reg_term_next))
+    if unknown:
+        raise ValueError(f"weight_grid can only sweep the Imager's own terms "
+                         f"{sorted({**imgr.dat_term_next, **imgr.reg_term_next})}; got {unknown}")
     fwhms = list(prior_fwhm) if prior_fwhm is not None else [None]
     syss = list(sys_noise) if sys_noise is not None else [None]
 
