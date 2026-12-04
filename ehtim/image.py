@@ -2720,7 +2720,7 @@ class Image:
                      dterm_offset=ehc.DTERMPDEF,
                      rlratio_std=0., rlphase_std=0.,
                      sigmat=None, phasesigmat=None, rlgsigmat=None,rlpsigmat=None,
-                     caltable_path=None, seed=False, verbose=True):
+                     caltable_path=None, seed=False, verbose=True, recompute_sigmas=True):
         """Observe the image on the same baselines as an existing observation object and add noise.
 
            Args:
@@ -2775,6 +2775,13 @@ class Image:
                caltable_path (string): If not None, path and prefix for saving the applied caltable
                seed (int): seeds the random component of the noise terms. DO NOT set to 0!
                verbose (bool): print updates and warnings
+               recompute_sigmas (bool): if True, replace the sigmas in obs_in with sigmas computed
+                                        from the SEFDs in obs_in.tarr (skipped if any SEFD is <= 0).
+                                        This avoids double counting systematic noise that is
+                                        already in the obs_in sigmas, as in many older EHT uvfits
+                                        files. Set False to keep the obs_in sigmas.
+                                        This case is rare now, so recompute_sigmas=False
+                                        (use the reported sigmas) is almost always right.
            Returns:
                (Obsdata): an observation object
         """
@@ -2802,7 +2809,9 @@ class Image:
                                                  rlratio_std=rlratio_std, rlphase_std=rlphase_std,
                                                  sigmat=sigmat, phasesigmat=phasesigmat,
                                                  rlgsigmat=rlgsigmat,rlpsigmat=rlpsigmat,
-                                                 caltable_path=caltable_path, seed=seed,verbose=verbose)
+                                                 caltable_path=caltable_path, seed=seed,
+                                                 recompute_sigmas=recompute_sigmas,
+                                                 verbose=verbose)
 
             obs = ehtim.obsdata.Obsdata(obs.ra, obs.dec, obs.rf, obs.bw, obsdata, obs.tarr,
                                         source=obs.source, mjd=obs.mjd, polrep=obs_in.polrep,
@@ -2813,6 +2822,7 @@ class Image:
             if inv_jones:
                 obsdata = simobs.apply_jones_inverse(obs,
                                                      opacitycal=opacitycal, dcal=dcal, frcal=frcal,
+                                                     recompute_sigmas=recompute_sigmas,
                                                      verbose=verbose)
 
                 obs = ehtim.obsdata.Obsdata(obs.ra, obs.dec, obs.rf, obs.bw, obsdata, obs.tarr,
@@ -2839,6 +2849,7 @@ class Image:
                                        gain_offset=gain_offset, gainp=gainp,
                                        sigmat=sigmat,
                                        caltable_path=caltable_path, seed=seed,
+                                       recompute_sigmas=recompute_sigmas,
                                        verbose=verbose)
 
             obs = ehtim.obsdata.Obsdata(obs.ra, obs.dec, obs.rf, obs.bw, obsdata, obs.tarr,

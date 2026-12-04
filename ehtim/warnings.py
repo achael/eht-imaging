@@ -58,6 +58,20 @@ class MixedPolUnpackNaNWarning(UserWarning):
     """
 
 
+class SefdSigmaWarning(UserWarning):
+    """Emitted when ``ehtim/observing/obs_simulate.py`` sets sigmas from the
+    tarr SEFDs in a way that is easy to miss.
+
+    With ``recompute_sigmas=True`` (the default) and every SEFD > 0,
+    ``add_noise``, ``add_jones_and_noise`` and ``apply_jones_inverse`` replace
+    the sigmas already in the data (for example a template's sigmas in
+    ``Image.observe_same``) with sigmas recomputed from the SEFDs. The warning
+    fires when the two differ. Pass ``recompute_sigmas=False`` to keep the data
+    sigmas instead. It also fires when ``make_uvpoints`` computes sigmas from
+    an SEFD <= 0, which makes them wrong.
+    """
+
+
 class ShardedLineSearchWarning(UserWarning):
     """Emitted when a sharded nfft run uses the zoom line search (optimizer='optax-lbfgs').
 
