@@ -912,8 +912,10 @@ ttype = 'nfft', fft_pad_factor=2):
             continue
 
         (data1_List[i], sigma1_List[i], A1_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d1, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise1)
-        (data2_List[i], sigma2_List[i], A2_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d2, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise2)
-        (data3_List[i], sigma3_List[i], A3_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d3, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise3)
+        if d2:
+            (data2_List[i], sigma2_List[i], A2_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d2, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise2)
+        if d3:
+            (data3_List[i], sigma3_List[i], A3_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d3, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise3)
 
     # Define the objective function and gradient
     def objfunc(x):
@@ -1953,8 +1955,10 @@ maxit=200, J_factor = 0.001, stop=1.0e-10, ipynb=False, refresh_interval = 1000,
 
         if (recalculate_chisqdata and ttype == 'direct') or ttype != 'direct':
             (data1_List[i], sigma1_List[i], A1_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d1, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise1)
-            (data2_List[i], sigma2_List[i], A2_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d2, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise2)
-            (data3_List[i], sigma3_List[i], A3_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d3, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise3)
+            if d2:
+                (data2_List[i], sigma2_List[i], A2_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d2, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise2)
+            if d3:
+                (data3_List[i], sigma3_List[i], A3_List[i]) = chisqdata(Obsdata_List[i], Prior, embed_mask_List[i], d3, ttype=ttype, fft_pad_factor=fft_pad_factor, systematic_noise=systematic_noise3)
 
     # Coordinate matrix for COM constraint
     # Inner loop over x, outer over y -> ravel order matches imvec (row-major).
@@ -2030,8 +2034,8 @@ maxit=200, J_factor = 0.001, stop=1.0e-10, ipynb=False, refresh_interval = 1000,
             Frames[i] = np.exp(log_Frames[i])*(embed_mask_List[i].reshape((N_ypix, N_xpix)))
             init_i += cur_len
 
-        s1 = s2 = s_dS = s_dF = np.zeros(N_freq*N_frame*cur_len)
-        s_dynamic_grad = cm_grad = flux_grad = np.zeros(N_freq*N_frame*N_xpix*N_ypix)
+        s1, s2, s_dS, s_dF = (np.zeros(N_freq*N_frame*cur_len) for _ in range(4))
+        s_dynamic_grad, cm_grad, flux_grad = (np.zeros(N_freq*N_frame*N_xpix*N_ypix) for _ in range(3))
         s_multifreq = 0.0
 
         # Multifrequency part

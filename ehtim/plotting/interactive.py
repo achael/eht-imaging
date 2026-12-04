@@ -1928,8 +1928,9 @@ def dashboard(
     # RA/Dec offsets in μas, like Image.display().
     img2d = im.imvec.reshape(im.ydim, im.xdim)
     psize_uas = im.psize / ehc.RADPERUAS
-    x_uas = (np.arange(im.xdim) - (im.xdim - 1) / 2.0) * psize_uas
-    y_uas = (np.arange(im.ydim) - (im.ydim - 1) / 2.0) * psize_uas
+    # Pixel (0, 0) is the north-east corner, as in Image.display().
+    x_uas = ((im.xdim - 1) / 2.0 - np.arange(im.xdim)) * psize_uas
+    y_uas = ((im.ydim - 1) / 2.0 - np.arange(im.ydim)) * psize_uas
     # Show colorbar ticks as scaled mantissa (1.0, 2.0, ...) and add the
     # common exponent as ×10ⁿ in the title: "Jy/px x 10⁻³" etc.
     _sup = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
@@ -1980,8 +1981,8 @@ def dashboard(
     # button can hide/show them at runtime.
     pol_traces = _pol_ticks_traces(
         im, nvec=nvec, pcut=pcut, mcut=mcut, colour_by_m=vec_cfun,
-        coord_scale=psize_uas,
-        coord_origin=(-(im.xdim - 1) / 2.0 * psize_uas, -(im.ydim - 1) / 2.0 * psize_uas),
+        coord_scale=-psize_uas,
+        coord_origin=((im.xdim - 1) / 2.0 * psize_uas, (im.ydim - 1) / 2.0 * psize_uas),
         colorbar_kwargs=dict(
             title=dict(text="|m|"),
             x=0.41, y=0.785, yanchor="middle",
