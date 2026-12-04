@@ -188,21 +188,21 @@ def test_sample_1model_lin_matches_circ_via_pol_conventions(
 # ---------------------------------------------------------------------------
 # Model.observe_same_nonoise lin path
 # ---------------------------------------------------------------------------
-# Pre-existing model.py:1470 uses np.sum(generator), removed in numpy 2.0.
-# Once that's fixed, the xfail below should flip to passing on a lin obs.
-
-
-@pytest.mark.xfail(reason="model.py:1470 np.sum(generator) numpy 2.0 incompat", strict=True)
+@pytest.mark.xfail(reason="simulating linear-feed observations is not supported yet",
+                   raises=NotImplementedError, strict=True)
 def test_observe_same_nonoise_produces_lin_obsdata(polarized_gauss_params, uv_grid):
+    """Simulating a linear-feed observation should give linear-basis data; not supported yet."""
     mt, params = polarized_gauss_params
     mod = eh.model.Model(ra=0, dec=0)
     mod = mod.add_circ_gauss(F0=params["F0"], FWHM=params["FWHM"],
                              pol_frac=params["pol_frac"],
                              pol_evpa=params["pol_evpa"],
                              cpol_frac=params["cpol_frac"])
-    arr = eh.array.load_txt("arrays/EHT2025.txt")
-    obs = arr.obsdata(ra=0, dec=0, rf=230e9, bw=4e9,
-                      tint=10, tadv=600, tstart=0, tstop=4, polrep="lin")
+    tarr = eh.array.load_txt("arrays/EHT2025.txt").tarr.copy()
+    tarr["feed_type"] = "xy"
+    obs = eh.array.Array(tarr).obsdata(ra=0, dec=0, rf=230e9, bw=4e9,
+                                       tint=10, tadv=600, tstart=0, tstop=4,
+                                       polrep="lin")
     out = mod.observe_same_nonoise(obs)
     assert out.polrep == "lin"
     assert "xxvis" in out.data.dtype.fields
