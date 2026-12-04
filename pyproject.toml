@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ehtim"
-version = "1.4.0"
+version = "2.0.0"
 description = "Imaging, analysis, and simulation software for radio interferometry"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -69,7 +69,7 @@ docs = [
 
 [project.urls]
 Homepage = "https://github.com/achael/eht-imaging"
-Download = "https://github.com/achael/eht-imaging/archive/v1.4.0.tar.gz"
+Download = "https://github.com/achael/eht-imaging/archive/v2.0.0.tar.gz"
 
 # --- setuptools-specific config ---
 
