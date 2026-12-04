@@ -946,6 +946,10 @@ def add_jones_and_noise(obs, add_th_noise=True,
     if verbose:
         print("Applying Jones Matrices to data . . . ")
 
+    # Seed for random number generators
+    if seed is False:
+        seed = str(ttime.time())
+
     # Build Jones Matrices
     jm_dict = make_jones(obs,
                          ampcal=ampcal, opacitycal=opacitycal, phasecal=phasecal,

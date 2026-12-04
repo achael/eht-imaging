@@ -643,6 +643,12 @@ class TestAddJonesAndNoise:
         o2 = os_sim.add_jones_and_noise(obs, add_th_noise=True, verbose=False, seed=42)
         np.testing.assert_array_equal(o1["vis"], o2["vis"])
 
+    def test_no_seed_draws_new_noise_each_call(self, obs):
+        """Without a seed, each call adds different thermal noise."""
+        o1 = os_sim.add_jones_and_noise(obs, add_th_noise=True, verbose=False)
+        o2 = os_sim.add_jones_and_noise(obs, add_th_noise=True, verbose=False)
+        assert not np.allclose(o1["vis"], o2["vis"])
+
     def test_ampcal_false_deviates_amplitude(self, obs):
         out = os_sim.add_jones_and_noise(obs, add_th_noise=False, ampcal=False,
                                          verbose=False, seed=42)
