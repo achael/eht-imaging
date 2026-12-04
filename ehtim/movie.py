@@ -1265,8 +1265,8 @@ class Movie:
                      gain_offset=ehc.GAINPDEF, gainp=ehc.GAINPDEF,
                      dterm_offset=ehc.DTERMPDEF,
                      rlratio_std=0.,rlphase_std=0.,
-                     caltable_path=None, seed=False, sigmat=None, recompute_sigmas=True,
-                     verbose=True):
+                     caltable_path=None, seed=False, sigmat=None, verbose=True,
+                     recompute_sigmas=True):
         """Observe the image on the same baselines as an existing observation object and add noise.
 
            Args:
@@ -1310,12 +1310,14 @@ class Movie:
                seed (int): seeds the random component of the noise terms. DO NOT set to 0!
                sigmat (float): temporal std for a Gaussian Process used to generate gain noise.
                                if sigmat=None then an iid gain noise is applied.
+               verbose (bool): print updates and warnings
                recompute_sigmas (bool): if True, replace the sigmas in obs_in with sigmas computed
                                         from the SEFDs in obs_in.tarr (skipped if any SEFD is <= 0).
                                         This avoids double counting systematic noise that is
                                         already in the obs_in sigmas, as in many older EHT uvfits
                                         files. Set False to keep the obs_in sigmas.
-               verbose (bool): print updates and warnings
+                                        This case is rare now, so recompute_sigmas=False
+                                        (use the reported sigmas) is almost always right.
 
             Returns:
                (Obsdata): an observation object

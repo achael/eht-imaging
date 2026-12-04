@@ -2311,6 +2311,8 @@ class Model:
                                         This avoids double counting systematic noise that is
                                         already in the obs_in sigmas, as in many older EHT uvfits
                                         files. Set False to keep the obs_in sigmas.
+                                        This case is rare now, so recompute_sigmas=False
+                                        (use the reported sigmas) is almost always right.
 
            Returns:
                (Obsdata): an observation object

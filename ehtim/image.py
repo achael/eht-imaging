@@ -2720,7 +2720,7 @@ class Image:
                      dterm_offset=ehc.DTERMPDEF,
                      rlratio_std=0., rlphase_std=0.,
                      sigmat=None, phasesigmat=None, rlgsigmat=None,rlpsigmat=None,
-                     caltable_path=None, seed=False, recompute_sigmas=True, verbose=True):
+                     caltable_path=None, seed=False, verbose=True, recompute_sigmas=True):
         """Observe the image on the same baselines as an existing observation object and add noise.
 
            Args:
@@ -2774,12 +2774,14 @@ class Image:
 
                caltable_path (string): If not None, path and prefix for saving the applied caltable
                seed (int): seeds the random component of the noise terms. DO NOT set to 0!
+               verbose (bool): print updates and warnings
                recompute_sigmas (bool): if True, replace the sigmas in obs_in with sigmas computed
                                         from the SEFDs in obs_in.tarr (skipped if any SEFD is <= 0).
                                         This avoids double counting systematic noise that is
                                         already in the obs_in sigmas, as in many older EHT uvfits
                                         files. Set False to keep the obs_in sigmas.
-               verbose (bool): print updates and warnings
+                                        This case is rare now, so recompute_sigmas=False
+                                        (use the reported sigmas) is almost always right.
            Returns:
                (Obsdata): an observation object
         """

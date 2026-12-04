@@ -940,7 +940,7 @@ def add_jones_and_noise(obs, add_th_noise=True,
                         dterm_offset=ehc.DTERMPDEF,
                         rlratio_std=0., rlphase_std=0.,
                         sigmat=None, phasesigmat=None, rlgsigmat=None,rlpsigmat=None,
-                        caltable_path=None, seed=False, recompute_sigmas=True, verbose=True):
+                        caltable_path=None, seed=False, verbose=True, recompute_sigmas=True):
     """Corrupt visibilities in obs with jones matrices and add thermal noise
 
        Args:
@@ -986,10 +986,10 @@ def add_jones_and_noise(obs, add_th_noise=True,
 
            caltable_path (string): If not None, path and prefix for saving the applied caltable
            seed (int): seeds the random component of the noise terms. DO NOT set to 0!
+           verbose (bool): print updates and warnings
            recompute_sigmas (bool): if True, replace the sigmas in obs with sigmas computed
                                     from the SEFDs in obs.tarr (skipped if any SEFD is <= 0).
                                     If False, keep the sigmas in obs.
-           verbose (bool): print updates and warnings
        Returns:
            (np.array): an observation  data array
     """
@@ -1109,18 +1109,18 @@ def add_jones_and_noise(obs, add_th_noise=True,
     return obsdata_back
 
 
-def apply_jones_inverse(obs, opacitycal=True, dcal=True, frcal=True, recompute_sigmas=True,
-                        verbose=True):
+def apply_jones_inverse(obs, opacitycal=True, dcal=True, frcal=True, verbose=True,
+                        recompute_sigmas=True):
     """Apply inverse jones matrices to an observation
 
        Args:
            opacitycal (bool): if False, estimated opacity terms are applied in the inverse gains
            dcal (bool): if False, estimated d-terms applied to the inverse Jones matrices
            frcal (bool): if False, feed rotation angle terms are applied to Jones matrices.
+           verbose (bool): print updates and warnings
            recompute_sigmas (bool): if True, replace the sigmas in obs with sigmas computed
                                     from the SEFDs in obs.tarr (skipped if any SEFD is <= 0).
                                     If False, keep the sigmas in obs.
-           verbose (bool): print updates and warnings
 
        Returns:
            (np.array): an observation data array
@@ -1244,8 +1244,8 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
               stabilize_scan_amp=False, stabilize_scan_phase=False,
               neggains=False,
               taup=ehc.GAINPDEF, gain_offset=ehc.GAINPDEF, gainp=ehc.GAINPDEF,
-              caltable_path=None, seed=False, sigmat=None, recompute_sigmas=True,
-              verbose=True):
+              caltable_path=None, seed=False, sigmat=None,
+              verbose=True, recompute_sigmas=True):
     """Add thermal noise and gain & phase calibration errors to a dataset.
        Old routine replaced by add_jones_and_noise.
 
@@ -1268,11 +1268,11 @@ def add_noise(obs, add_th_noise=True, opacitycal=True, ampcal=True, phasecal=Tru
            seed (int): seeds the random component of the noise terms. DO NOT set to 0!
            sigmat (float): temporal std for a Gaussian Process used to generate gains.
                            NOT SUPPORTED for add_noise
+
+           verbose (bool): print updates and warnings
            recompute_sigmas (bool): if True, replace the sigmas in obs with sigmas computed
                                     from the SEFDs in obs.tarr (skipped if any SEFD is <= 0).
                                     If False, keep the sigmas in obs.
-
-           verbose (bool): print updates and warnings
        Returns:
            (np.array): an observation data array
     """

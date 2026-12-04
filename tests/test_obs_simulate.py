@@ -3,6 +3,7 @@
 Covers all seven public functions: make_uvpoints, sample_vis, make_jones,
 make_jones_inverse, add_jones_and_noise, apply_jones_inverse, add_noise.
 """
+import inspect
 import os
 import warnings
 
@@ -1009,6 +1010,13 @@ class TestSigmasReplacedBySefds:
         assert "recompute_sigmas=False" in messages[0]
         # unchanged behaviour: the sigmas are still recomputed from the SEFDs
         np.testing.assert_allclose(out["sigma"], obs.data["sigma"])
+
+    @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
+                                      os_sim.add_noise, eh.image.Image.observe_same,
+                                      eh.movie.Movie.observe_same])
+    def test_recompute_sigmas_is_last_so_positional_calls_still_work(self, func):
+        params = list(inspect.signature(func).parameters)
+        assert params[-2:] == ["verbose", "recompute_sigmas"]
 
     @pytest.mark.parametrize("func", [os_sim.add_jones_and_noise, os_sim.apply_jones_inverse,
                                       os_sim.add_noise])
