@@ -21,7 +21,18 @@ _HAS_JAX = importlib.util.find_spec("jax") is not None
 
 
 def set_backend(name):
-    """Select the active imaging backend, "numpy" or "jax"."""
+    """Select the active imaging backend, "numpy" or "jax".
+
+    Selecting "jax" turns on jax's 64-bit mode (float64), which imaging with jax needs.
+    Parameter surveys can run faster in float32: turn the mode off with
+    ``jax.config.update("jax_enable_x64", False)`` before ``run_survey_gpu``, and back on with
+    ``set_backend("jax")`` afterwards.
+
+    Parameters
+    ----------
+    name : {"numpy", "jax"}
+        The backend to select.
+    """
     global _active
     if name not in _BACKENDS:
         raise ValueError(f"backend must be one of {_BACKENDS}, got {name!r}")

@@ -102,13 +102,16 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     Single observation only, and jax-supported transforms and data terms only: raises
     ValueError otherwise.
 
-    The survey runs in float64 when jax's 64-bit mode is on, as after ``eh.set_backend('jax')``,
-    and in float32 otherwise. float32 is much faster on GPUs with slow float64, which includes
-    most workstation cards. The two give about the same images at grid points where the
-    optimizer has converged; points that have not converged can come out differently. To run
-    in float32 after turning 64-bit mode on, call ``jax.config.update('jax_enable_x64', False)``
-    first. Matrix products run in full float32, not in the faster but less precise TF32 that
-    jax uses by default on recent NVIDIA GPUs.
+    The survey runs in float64 when jax's 64-bit mode is on and in float32 when it is off,
+    using whichever is on when it starts. ``eh.set_backend('jax')`` turns 64-bit mode on. For a
+    float32 survey, call ``jax.config.update('jax_enable_x64', False)`` before this function.
+    Turn the mode back on with ``jax.config.update('jax_enable_x64', True)`` before imaging a
+    single image with jax, which needs float64 (see the example below).
+
+    float32 is much faster on GPUs with slow float64, which includes most workstation cards.
+    The two give about the same images at grid points where the optimizer has converged; points
+    that have not converged can come out differently. Matrix products run in full float32, not
+    in the faster but less precise TF32 that jax uses by default on recent NVIDIA GPUs.
 
     Parameters
     ----------
@@ -144,6 +147,15 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
         {axis_name: 1-D array of length B} giving each row's swept value, for every active axis.
     chisqs : dict
         {data_term: 1-D array of length B} reduced chi^2 of each reconstruction, per data term.
+
+    Examples
+    --------
+    Run a survey in float32, then go back to float64 for single-image imaging:
+
+    >>> import jax
+    >>> jax.config.update('jax_enable_x64', False)
+    >>> images, objval, grid, chisqs = run_survey_gpu(imgr, weight_grid={'tv': [1, 10, 100]})
+    >>> jax.config.update('jax_enable_x64', True)
     """
     if int(maxcor_lbfgs) < 1 or int(maxcor_lbfgs) != maxcor_lbfgs:
         raise ValueError(f"maxcor_lbfgs must be a positive integer, got {maxcor_lbfgs!r}")
