@@ -68,10 +68,8 @@ JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 MEANPOL_INIT = 0.2     # mean polarization fraction
 SIGMAPOL_INIT = 1.e-2  # perturbation scale
 
-# Whether mask-embedding under fast/nfft fills non-mask pixels with random
-# noise (vs a constant clipfloor). Set True historically to break TV-regularizer
-# gradient singularities; the newer `epsilon_tv` mechanism likely makes this
-# unnecessary -- revisit once epsilon_tv coverage is broader.
+# Random floor used when embedding masked images for the chi^2 terms (fast/nfft only); it has
+# no effect because these calls leave clipfloor at 0
 EMBED_RANDOMFLOOR = True
 
 # `logamp` aliases `amp` (same data product). Pol dtypes have no `fast`.
@@ -280,7 +278,7 @@ class DataWeighting(NamedTuple):
     debias: bool                    # apply noise-bias correction to visibility amplitudes
     snrcut: dict                    # per-data-term SNR threshold (dname -> float)
     weighting: str                  # baseline weighting scheme ('natural', 'uniform')
-    systematic_noise: float         # fractional sys-noise added in quadrature to amplitudes
+    systematic_noise: float | dict  # fractional sys-noise added in quadrature, or a per-site dict
     systematic_cphase_noise: float  # absolute sys-noise added in quadrature to closure phases (deg)
     cp_uv_min: float | bool         # minimum UV-separation cut on closure phases (False = no cut)
 
@@ -336,12 +334,10 @@ class ImagerConfig(NamedTuple):
       Transform type : ttype
       Multifrequency : mf, mf_config (nested MfConfig)
 
-    JAX note: this bundle is a *static* pytree, not a traced one. The string
-    leaves (pol, ttype, transform names) and the dict leaf in the sibling
-    DataWeighting bundle (snrcut) aren't valid JAX traceable values. When
-    jitting backend functions that take a config, pass it as a
-    ``static_argname='config'`` so the structure participates in cache keying
-    rather than tracing.
+    JAX note: the config holds strings, which jax cannot trace, so pass it as a static
+    argument when jitting (``static_argnames=('config',)``). Static arguments must be
+    hashable, so convert ``transforms`` (an array) first:
+    ``config._replace(transforms=tuple(config.transforms))``.
     """
     pol: str                       # imager polarization mode ('I', 'IP', 'IV', 'IPV', 'QU', ...)
     transforms: Sequence[str]      # bounded-value transform stack applied to imcur (e.g. ['log', 'mcv'])
@@ -1253,7 +1249,8 @@ def compute_regularizer_term(imvec_or_imarr, regname, mask, **kwargs):
     Returns
     -------
     float
-        Regularizer value, negated so positive values indicate a penalty to minimize.
+        Penalty value; larger is worse. The objective adds ``weight * value``. Each
+        regularizer sets its own sign (``reg_gs`` returns the negated Gull-Skilling entropy).
     """
     if regname not in _REGULARIZER_DISPATCH:
         raise Exception(f"regularizer term {regname} not recognized!")
@@ -1289,12 +1286,49 @@ def compute_regularizergrad_term(imvec_or_imarr, regname, mask, **kwargs):
     return grad_fn(imvec_or_imarr, mask=mask, **kwargs)
 
 
+def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
+    """Warn if data weighting is set but the active polarimetric terms ignore it.
+
+    The polarimetric chisqdata functions accept the weighting keywords but do not use
+    them, so a setting such as ``snrcut={'pvis': 5}`` has no effect.
+
+    Parameters
+    ----------
+    dat_term_keys : iterable of str
+        Names of the active data terms.
+    data_weighting : DataWeighting
+        Weighting settings passed to the chisqdata functions.
+    """
+    pol_terms = sorted(set(dat_term_keys) & set(DATATERMS_POL))
+    if not pol_terms:
+        return
+
+    # maxset, cp_uv_min and systematic_cphase_noise only apply to closure terms and debias
+    # only to amplitudes; the polarimetric terms are neither
+    ignored = []
+    if any(data_weighting.snrcut.get(term, 0.) for term in pol_terms):
+        ignored.append("snrcut")
+    noise = data_weighting.systematic_noise
+    if any(noise.values()) if isinstance(noise, dict) else noise:
+        ignored.append("systematic_noise")
+    if data_weighting.weighting != "natural":
+        ignored.append(f"weighting={data_weighting.weighting!r}")
+    if not ignored:
+        return
+
+    warnings.warn(
+        f"the polarimetric data terms {pol_terms} ignore {', '.join(ignored)}; "
+        f"data weighting only applies to the Stokes-I terms.",
+        ehw.PolWeightingIgnoredWarning, stacklevel=2)
+
+
 def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
                         data_weighting, fourier_grid):
     """Pre-compute (data, sigma, A) tuples for every (data-term, observation) pair.
 
     Dispatches to polutils.polchisqdata for polarimetric terms (in
-    DATATERMS_POL) and imutils.chisqdata for standard terms (in DATATERMS).
+    DATATERMS_POL) and imutils.chisqdata for standard terms (in DATATERMS). Warns if
+    data weighting is set but would be ignored by the polarimetric terms.
 
     Parameters
     ----------
@@ -1319,6 +1353,8 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
         Values are (data, sigma, A) tuples returned by chisqdata/polchisqdata.
     """
     n_obs = len(obslist)
+    warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting)
+
     data_tuples = {}
 
     for dname in dat_term_keys:
@@ -1918,10 +1954,10 @@ def compute_objective(imvec, initvec, config,
 
     Notes
     -----
-    The chi^2 and regularizer value kernels are backend-agnostic, so on the jax
-    backend ``jax.grad(compute_objective)`` will replace ``compute_objective_grad``
-    once ``unpack_imarr`` and ``transform_imarr`` are rewritten without their
-    in-place array assignment (jax cannot trace through it; see the TODOs there).
+    On jax, ``make_value_and_grad_jax`` differentiates this function with
+    ``jax.value_and_grad``; ``use_jax`` and the optax optimizers use that. The sharded path
+    builds its own loss in ``sharding.py``, and the numpy path uses the analytic gradient
+    ``compute_objective_grad``.
     """
     transforms = config.transforms
 
