@@ -10,8 +10,7 @@ Version 1.4.0 was prepared but never published, so everything in it is part of 2
 The public 2017 M87 and Sgr A* imaging scripts run on 2.0 without changes. Their images match
 1.3.2, except where one of the fixes below changes them.
 
-Support for mixed polarization (arrays with both linear and circular feeds) is planned for 2.1.
-2.0 contains only groundwork for it.
+Support for linear and mixed feeds is planned for 2.1. 2.0 contains only groundwork for it.
 
 ### Highlights
 
@@ -19,8 +18,9 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
   64-bit mode, then pass `use_jax=True` to `make_image`. The objective and its gradient then run
   in JAX and give the same images as NumPy. This works for Stokes I, polarimetric and
   multi-frequency imaging, with `ttype='direct'` or `'nfft'`. Install with
-  `pip install "ehtim[jax]"` (CPU) or `pip install "ehtim[gpu]"` (CUDA 12). The GPU pays off on
-  large data sets. For a single EHT-sized image the default NumPy path is faster. (#291, #295)
+  `pip install "ehtim[jax]"` (CPU) or `pip install "ehtim[gpu]"` (CUDA 12; for `ttype='nfft'` on a
+  GPU, see Installing below). The GPU pays off on large data sets. For a single EHT-sized image
+  the default NumPy path is faster. (#291, #295)
 - **More optimizers.** `make_image(optimizer=...)` takes the scipy methods `'lbfgs'` (the
   default), `'cg'`, `'newton-cg'` and `'tnc'`; the optax optimizers `'optax-lbfgs'`,
   `'optax-lbfgs-bt'`, `'adam'`, `'adamw'`, `'sgd'` and `'rmsprop'`; or your own function. The
@@ -48,7 +48,7 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
 - **Averaging without pandas.** `Obsdata.avg_coherent` and `avg_incoherent` now use NumPy code
   in the new `ehtim.statistics.averaging`, with inverse-variance weights by default (see below).
   (#252)
-- **New regularizer `ptv2`,** the squared total variation of the linear polarization image: a
+- **New regularizer `ptv2`.** The squared total variation of the linear polarization image, a
   smooth version of `ptv`. (#316)
 - **Less memory with `ttype='direct'`.** Gradients no longer copy the Fourier matrix. A
   `DirectMatrixSizeWarning` tells you when the matrices pass 1 GB; change the limit with
@@ -79,9 +79,8 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
   `Obsdata.filter_subscan_dropouts`, paramsurvey for `ehtim.survey`, and plotly for
   `ehtim.plotting.interactive`. (#252, #271, #289, #344)
 - For JAX, use Python 3.12 or newer if you can. On Python 3.11 you stay on jax 0.10 and
-  jax-finufft 1.3, and ehtim runs a short warm-up before its first JAX transform to avoid a crash
-  in jax-finufft 1.3.1. The jax-finufft on PyPI runs only on the CPU. For `ttype='nfft'` on a
-  GPU, install jax-finufft with CUDA support by hand, as `tutorials/ehtim_tutorial_jax.ipynb`
+  jax-finufft 1.3. The jax-finufft on PyPI runs only on the CPU. For `ttype='nfft'` on a GPU,
+  install jax-finufft with CUDA support by hand, as `tutorials/ehtim_tutorial_jax.ipynb`
   describes. (#339, #344, #349, #351)
 
 #### Results that change
@@ -92,12 +91,11 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
 - `avg_coherent` and `avg_incoherent` now weight by inverse variance (`invvar_avg=True`) and warn
   once that this changed. Averaged sigmas get smaller. `invvar_avg=False` gives the 1.3.2 result,
   except with `moving=True`, whose window is now centered on each time. (#252, #289)
-- The polarimetric data terms `pvis`, `m` and `vvis` now apply `snrcut` and `systematic_noise`
-  as the Stokes I terms do (`m` gets no systematic noise), and drop rows with missing data. A
-  single float `snrcut` applies to every term, so polarimetric scripts that set either option
-  get different results. The `Imager` warns with `PolWeightingAppliedWarning`. The polarimetric
-  terms still ignore `weighting`, and warn with `PolWeightingIgnoredWarning` when it isn't
-  `'natural'`. `Obsdata.polchisq` applies `snrcut` and `systematic_noise` too. (#325, #345)
+- The polarimetric terms `pvis`, `m` and `vvis` now apply `snrcut` and `systematic_noise` as the
+  Stokes I terms do (`m` gets no systematic noise) and drop rows with missing data. A float
+  `snrcut` applies to every term, so pol runs that set either option change; the `Imager` warns
+  with `PolWeightingAppliedWarning`. `weighting` still applies only to Stokes I
+  (`PolWeightingIgnoredWarning`). `Obsdata.polchisq` follows the same rules. (#325, #345)
 - `ttype='nfft'` runs finufft at `nfft_eps=1e-6`, which is more accurate than 1.3.2's pyNFFT
   setup, so images differ slightly from 1.3.2. (#253, #334)
 - `make_image()` without `mf` keeps the `Imager`'s multi-frequency setting. 1.3.2 switched
@@ -124,7 +122,7 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
   as `chisqdata` and `Obsdata.chisq` still accept `fft_pad_factor` and `p_rad`, but ignore them.
   (#350)
 - An unknown `ttype` in `Image.sample_uv` or `obs_simulate.sample_vis` now raises. 1.3.2
-  silently used the direct transform. In `dynamical_imaging` it raises instead of imaging without
+  silently used the direct transform. `dynamical_imaging` also raises, instead of imaging without
   the data terms. (#350)
 - `Image.sample_uv`, `Image.observe_same_nonoise` and `obs_simulate.sample_vis` drop the `cache`
   argument, and the arguments after `ttype` are now keyword-only. Calls that pass them by position
@@ -142,13 +140,10 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
   tarrs passed to `Array`, `Obsdata` or `Caltable` are upgraded automatically. (#254)
 - Array, observation and caltable text files written by 2.0 have an extra `feed_type` column.
   2.0 reads files from 1.3.2, but 1.3.2 can't read files from 2.0. (#254, #260)
-- The site table that `Vex` reads moved from `arrays/SITES.txt` to `ehtim/SITES.txt`, so it is
-  installed with the package. (#344)
 - `Movie.rlvec` and `Movie.lrvec` are now `rlframes` and `lrframes`. The old names raise an error
   that says so. (#270)
 - `regularizer`, `polregularizer` and `regularizer_mf`, and their `*grad*` versions, raise on an
   unknown regularizer name. 1.3.2 returned 0. (#238)
-- The averaging functions no longer return pandas DataFrames; `return_type='df'` raises. (#252)
 - Deprecated: `leakage_cal` (use `leakage_cal_new`) and `Image.resample_square` (use
   `Image.regrid_image`). (#273, #276)
 
@@ -190,10 +185,10 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
 - `load_uvfits` ignored `force_singlepol='LL'` and `'RR'`. (#339)
 - `observe` with `jones=False` (the default) computed the LL thermal noise from the first
   station's right-hand SEFD. (49ef1e1)
-- Calibration tables: `Caltable.copy` shared data with the original, `make_caltable` mixed up
-  gains when the numbers of sites and times differ, `scan_avg` always raised `TypeError`,
-  single-row gain files failed to load, `merge` shared arrays with its inputs, and `plot_gains`
-  mixed times and gains in its default axis ranges. (#276, #331, #339)
+- Calibration tables: `Caltable.copy` and `merge` shared arrays with their inputs, and
+  `scan_avg` always raised `TypeError`. `make_caltable` mixed up gains when the numbers of sites
+  and times differ, single-row gain files failed to load, and `plot_gains` mixed times and gains
+  in its default axis ranges. (#276, #331, #339)
 - `self_cal` and `network_cal` with `processes > 0` could fail when returning the calibrated
   data. (#276)
 
@@ -206,9 +201,9 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
 - The summary sheets: `imgsum_pol` showed the `m` chi-squared in place of the `pvis` one, and
   `imgsum` and `imgsum_pol` wrote the PDF to the working folder instead of `outdir`. (#345)
 - `eh.vex.Vex` failed after `pip install ehtim`, because the site table it reads wasn't
-  installed. (#344)
-- `Array.add_satellite_tle` always raised `NameError`, and a space site without an ephemeris now
-  gives a clear error. (#280, #284)
+  installed (the table is now `ehtim/SITES.txt`). (#344)
+- `Array.add_satellite_tle` always raised `NameError`, and a space site without an ephemeris gave
+  an unclear error. (#280, #284)
 - `Scatter_Movie` failed on a list of images. (#339)
 - Rectangular images (`xdim != ydim`) now work in `dynamical_imaging`, the scattering module
   `stochastic_optics` and `starwarps`. (#255, #256, #257)
@@ -248,7 +243,7 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
 - Mixed polarization isn't supported yet. Linear-feed uvfits files raise `NotImplementedError`,
   and `Caltable.applycal` corrects gains only, not the D-terms in a caltable's D-term table (it
   warns when there are any).
-- The JAX path doesn't support the `cphase_diag`, `logcamp_diag` and `logamp` data terms.
+- The JAX path doesn't support the `cphase_diag` and `logcamp_diag` data terms.
   Frequency sharding supports only `ttype='direct'` with `vis` and `amp` terms and the same number
   of visibilities in every channel. `run_survey_gpu` takes a single observation.
 - Sharded runs with `ttype='nfft'` can hang in the CUDA driver while it creates cuFFT plans.
@@ -261,8 +256,8 @@ Support for mixed polarization (arrays with both linear and circular feeds) is p
   either.
 - `leakage_cal_new` didn't recover D-terms added with `observe(jones=True)` in our tests. 1.3.2
   behaves the same.
-- Some older scripts in `examples/`, and two of the installed scripts, were already broken in
-  1.3.2 and still are.
+- Some older scripts in `examples/`, and the installed scripts `cleanup.py` and
+  `cli_blur_comp.py`, were already broken in 1.3.2 and still are.
 
 ## v1.3 (2026-05-13)
 
