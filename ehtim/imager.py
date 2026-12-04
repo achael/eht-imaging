@@ -123,6 +123,11 @@ class ImagerRunState:
 
 class Imager:
     """A general interferometric imager.
+
+       Args:
+           nfft_nthreads (int): threads finufft may use for each transform when
+               ttype='nfft'. The default, 0, picks a count from the image size and the
+               number of visibilities, never more than OMP_NUM_THREADS if that is set
     """
 
     def __init__(self, obs_in, init_im,
