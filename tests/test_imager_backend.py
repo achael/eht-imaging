@@ -4,7 +4,6 @@ Each test verifies that a backend function produces identical output
 to the corresponding Imager class method.
 """
 
-import re
 import warnings
 
 import numpy as np
@@ -48,7 +47,7 @@ from ehtim.imaging.imager_backend import (
     validate_params,
 )
 from ehtim.imaging.imager_utils import embed_imarr
-from ehtim.warnings import PolWeightingIgnoredWarning
+from ehtim.warnings import PolWeightingAppliedWarning, PolWeightingIgnoredWarning
 
 # Parametrize over square, tall, and wide images
 IMAGE_SHAPES = [
@@ -531,91 +530,132 @@ def _assert_state_matches_imager(state, imgr):
 
 
 class TestPolWeightingWarning:
-    """Data weighting only applies to Stokes-I terms, and compute_data_tuples warns about it."""
+    """compute_data_tuples warns when snrcut or systematic noise reach the pol terms, or they ignore the weighting setting."""
 
     # Test every polarimetric term, not just pvis
     POL_CASES = [("pvis", "IP", ["log", "mcv"], {"hw": 1}),
                  ("m", "IP", ["log", "mcv"], {"hw": 1}),
                  ("vvis", "IV", ["log", "vcv"], {"l1v": 1})]
     POL_IDS = [c[0] for c in POL_CASES]
+    BOTH = (PolWeightingAppliedWarning, PolWeightingIgnoredWarning)
 
     @staticmethod
-    def _imager(obs, im, term="pvis", pol="IP", transform=None, reg=None, **kwargs):
+    def _imager(obs, im, term="pvis", pol="IP", transform=None, reg=None, ttype="direct",
+                data_term=None, **kwargs):
         return eh.imager.Imager(obs, im, prior_im=im, flux=im.total_flux(),
-                                data_term={"amp": 1, term: 1},
+                                data_term=data_term or {"amp": 1, term: 1},
                                 reg_term={"simple": 1, **(reg or {"hw": 1})},
-                                ttype="direct", pol=pol,
+                                ttype=ttype, pol=pol,
                                 transform=transform or ["log", "mcv"], maxit=2, **kwargs)
 
     @pytest.mark.parametrize("term,pol,transform,reg", POL_CASES, ids=POL_IDS)
-    @pytest.mark.parametrize("setting", ["snrcut", "systematic_noise", "weighting"])
-    def test_warns_for_every_pol_term_and_setting(self, gauss_im_pol, observe, term, pol,
-                                                  transform, reg, setting):
-        kwargs = {"snrcut": {term: 5.0}, "systematic_noise": 0.1, "weighting": "uniform"}
+    def test_warns_when_snrcut_reaches_a_pol_term(self, gauss_im_pol, observe, term, pol,
+                                                  transform, reg):
+        """A nonzero snrcut on any pol term warns that ehtim 2.0 applies it, and names the term."""
         obs = observe(gauss_im_pol, seed=42)
-        with pytest.warns(PolWeightingIgnoredWarning, match="polarimetric data terms"):
+        with pytest.warns(PolWeightingAppliedWarning,
+                          match=rf"^ehtim 2\.0 applies snrcut to the polarimetric data terms \['{term}'\] "
+                                r"as it does to Stokes I\. Earlier versions did not\.$"):
             self._imager(obs, gauss_im_pol, term=term, pol=pol, transform=transform,
-                         reg=reg, **{setting: kwargs[setting]}).init_imager()
+                         reg=reg, snrcut={term: 1.0}).init_imager()
 
-    @pytest.mark.parametrize("term,pol,transform,reg", POL_CASES, ids=POL_IDS)
-    def test_the_warning_names_the_offending_terms(self, gauss_im_pol, observe, term, pol,
-                                                   transform, reg):
+    @pytest.mark.parametrize("term,pol,transform,reg", [POL_CASES[0], POL_CASES[2]],
+                             ids=["pvis", "vvis"])
+    def test_warns_when_systematic_noise_reaches_pvis_or_vvis(self, gauss_im_pol, observe, term,
+                                                              pol, transform, reg):
+        """Systematic noise with pvis or vvis warns that ehtim 2.0 applies it, and names the term."""
         obs = observe(gauss_im_pol, seed=42)
-        with pytest.warns(PolWeightingIgnoredWarning, match=rf"\['{term}'\]"):
+        with pytest.warns(PolWeightingAppliedWarning,
+                          match=rf"^ehtim 2\.0 applies systematic_noise to the polarimetric data terms "
+                                rf"\['{term}'\] as it does to Stokes I\. Earlier versions did not\.$"):
             self._imager(obs, gauss_im_pol, term=term, pol=pol, transform=transform,
                          reg=reg, systematic_noise=0.1).init_imager()
 
-    @pytest.mark.parametrize("setting,expect", [
-        ({"systematic_noise": 0.1}, "systematic_noise"),
-        ({"weighting": "uniform"}, "weighting='uniform'"),
-    ], ids=["systematic_noise", "weighting"])
-    def test_the_warning_names_the_setting_that_was_dropped(self, gauss_im_pol, observe,
-                                                            setting, expect):
-        # Check that the message names the setting that was ignored
+    def test_the_warning_names_both_settings(self, gauss_im_pol, observe):
+        """snrcut and systematic noise set together are both named."""
+        obs = observe(gauss_im_pol, seed=42)
+        with pytest.warns(PolWeightingAppliedWarning, match=r"^ehtim 2\.0 applies snrcut and systematic_noise to"):
+            self._imager(obs, gauss_im_pol, snrcut={"pvis": 1.0},
+                         systematic_noise=0.1).init_imager()
+
+    def test_the_warning_says_m_gets_no_systematic_noise(self, gauss_im_pol, observe):
+        """With m and pvis together, the systematic noise warning says m gets none."""
+        obs = observe(gauss_im_pol, seed=42)
+        with pytest.warns(PolWeightingAppliedWarning,
+                          match=r"\['m', 'pvis'\] as it does to Stokes I \(m gets no systematic noise\)\. "
+                                r"Earlier versions did not\.$"):
+            self._imager(obs, gauss_im_pol, data_term={"amp": 1, "pvis": 1, "m": 1},
+                         systematic_noise=0.1).init_imager()
+
+    def test_systematic_noise_with_only_m_does_not_warn(self, gauss_im_pol, observe, recwarn):
+        """With m as the only pol term, systematic noise reaches no pol term, so nothing warns."""
+        obs = observe(gauss_im_pol, seed=42)
+        self._imager(obs, gauss_im_pol, term="m", systematic_noise=0.1).init_imager()
+        assert not [w for w in recwarn if issubclass(w.category, self.BOTH)]
+
+    @pytest.mark.parametrize("term,pol,transform,reg", POL_CASES, ids=POL_IDS)
+    def test_warns_that_pol_terms_ignore_weighting(self, gauss_im_pol, observe, term, pol,
+                                                   transform, reg):
+        """Every pol term still ignores the weighting setting, and the warning names the term and the setting."""
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingIgnoredWarning,
-                          match=rf"ignore {re.escape(expect)};"):
-            self._imager(obs, gauss_im_pol, **setting).init_imager()
+                          match=rf"\['{term}'\] ignore weighting='uniform';"):
+            self._imager(obs, gauss_im_pol, term=term, pol=pol, transform=transform,
+                         reg=reg, weighting="uniform").init_imager()
 
     @pytest.mark.parametrize("kwargs", [{}, {"snrcut": {"amp": 5.0}}],
                              ids=["defaults", "snrcut-on-stokes-i-only"])
-    def test_does_not_warn_when_the_weighting_is_honoured(self, gauss_im_pol, observe,
-                                                          recwarn, kwargs):
-        # snrcut on amp alone is applied, so there is nothing to warn about
+    def test_does_not_warn_for_the_defaults(self, gauss_im_pol, observe, recwarn, kwargs):
+        """The defaults, or an snrcut on Stokes I alone, give no pol weighting warning."""
         obs = observe(gauss_im_pol, seed=42)
         self._imager(obs, gauss_im_pol, **kwargs).init_imager()
-        assert not [w for w in recwarn
-                    if issubclass(w.category, PolWeightingIgnoredWarning)]
+        assert not [w for w in recwarn if issubclass(w.category, self.BOTH)]
 
     def test_does_not_warn_for_an_all_zero_per_site_noise_dict(self, gauss_im_pol, observe,
                                                               recwarn):
+        """A per-site noise dict of zeros gives no pol weighting warning."""
         obs = observe(gauss_im_pol, seed=42)
         noise = {s: 0.0 for s in obs.tarr["site"]}
         self._imager(obs, gauss_im_pol, systematic_noise=noise).init_imager()
-        assert not [w for w in recwarn
-                    if issubclass(w.category, PolWeightingIgnoredWarning)]
+        assert not [w for w in recwarn if issubclass(w.category, self.BOTH)]
 
     def test_does_not_warn_without_a_pol_term(self, gauss_im, observe, recwarn):
+        """Weighting settings on a Stokes-I-only imager give no pol weighting warning."""
         obs = observe(gauss_im, seed=42)
         eh.imager.Imager(obs, gauss_im, prior_im=gauss_im, flux=gauss_im.total_flux(),
                          data_term={"amp": 1}, reg_term={"simple": 1}, ttype="direct",
-                         pol="I", maxit=2, systematic_noise=0.1).init_imager()
-        assert not [w for w in recwarn
-                    if issubclass(w.category, PolWeightingIgnoredWarning)]
+                         pol="I", maxit=2, snrcut=1.0, systematic_noise=0.1,
+                         weighting="uniform").init_imager()
+        assert not [w for w in recwarn if issubclass(w.category, self.BOTH)]
 
-    @pytest.mark.parametrize("kwargs", [
-        {"snrcut": {"pvis": 5.0, "amp": 5.0}},
-        {"systematic_noise": 0.1},
-        {"weighting": "uniform"},
-    ], ids=["snrcut", "systematic_noise", "weighting"])
-    def test_pol_sigmas_are_untouched_while_stokes_i_moves(self, gauss_im_pol, observe,
-                                                           kwargs):
-        # The pol sigmas stay the same while the Stokes-I sigmas change
+    # The Imager builds its data here, and use_jax and optax image from that same data
+    @pytest.mark.parametrize("term,pol,transform,reg", POL_CASES, ids=POL_IDS)
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_snrcut_and_noise_reach_the_imager_pol_data(self, gauss_im_pol, observe, term, pol,
+                                                        transform, reg, ttype):
+        """The Imager's pol data match the chisqdata function given the same snrcut and noise."""
+        import ehtim.imaging.pol_imager_utils as pu
+        obs = observe(gauss_im_pol, seed=42)
+        cut, noise = 1.0, 0.1
+        with pytest.warns(PolWeightingAppliedWarning):
+            imgr = self._imager(obs, gauss_im_pol, term=term, pol=pol, transform=transform,
+                                reg=reg, ttype=ttype, snrcut={term: cut}, systematic_noise=noise)
+            imgr.init_imager()
+        mask = np.ones(gauss_im_pol.imvec.size, dtype=bool)
+        want = getattr(pu, f"chisqdata_{term}")(obs, gauss_im_pol, mask, snrcut=cut,
+                                                 systematic_noise=noise)
+        plain = getattr(pu, f"chisqdata_{term}")(obs, gauss_im_pol, mask)
+        assert len(want[0]) < len(plain[0])
+        np.testing.assert_array_equal(np.asarray(imgr._data_tuples[term][0]), want[0])
+        np.testing.assert_array_equal(np.asarray(imgr._data_tuples[term][1]), want[1])
+
+    def test_uniform_weighting_leaves_the_pol_sigmas_alone(self, gauss_im_pol, observe):
+        """uniform weighting changes the Stokes-I sigmas but not the pol ones."""
         obs = observe(gauss_im_pol, seed=42)
         base = self._imager(obs, gauss_im_pol)
         base.init_imager()
         with pytest.warns(PolWeightingIgnoredWarning):
-            weighted = self._imager(obs, gauss_im_pol, **kwargs)
+            weighted = self._imager(obs, gauss_im_pol, weighting="uniform")
             weighted.init_imager()
         assert np.array_equal(np.asarray(base._data_tuples["pvis"][1]),
                               np.asarray(weighted._data_tuples["pvis"][1]))
@@ -624,21 +664,20 @@ class TestPolWeightingWarning:
 
     def test_debias_does_not_warn_and_leaves_the_pol_data_alone(self, gauss_im_pol, observe,
                                                                 recwarn):
-        # debias only applies to amplitudes, and the pol terms are complex
+        """debias only applies to amplitudes, so the complex pol data stay the same and nothing warns."""
         obs = observe(gauss_im_pol, seed=42)
         base = self._imager(obs, gauss_im_pol)
         base.init_imager()
         deb = self._imager(obs, gauss_im_pol, debias=True)
         deb.init_imager()
-        assert not [w for w in recwarn
-                    if issubclass(w.category, PolWeightingIgnoredWarning)]
+        assert not [w for w in recwarn if issubclass(w.category, self.BOTH)]
         assert np.array_equal(np.asarray(base._data_tuples["pvis"][0]),
                               np.asarray(deb._data_tuples["pvis"][0]))
         assert not np.array_equal(np.asarray(base._data_tuples["amp"][0]),
                                   np.asarray(deb._data_tuples["amp"][0]))
 
     def test_the_snrcut_dict_offers_pol_keys(self, gauss_im_pol, observe):
-        # The Imager's snrcut dict has keys for the polarimetric terms
+        """The Imager's snrcut dict has keys for the polarimetric terms."""
         obs = observe(gauss_im_pol, seed=42)
         imgr = self._imager(obs, gauss_im_pol)
         assert {"pvis", "m", "vvis"} <= set(imgr.snrcut_next)
@@ -3269,13 +3308,11 @@ class TestValidateLimits:
 
 
 class TestPolChisqdataKwargs:
-    """Pol direct chisqdata leaves accept and ignore standard-chisqdata kwargs.
+    """Pol chisqdata leaves accept the standard-chisqdata kwargs and ignore the ones they do not use.
 
-    Prerequisite for the unified compute_chisqdata_term dispatcher: pol leaves
-    must tolerate the kwargs that standard leaves consume (pol, snrcut, debias,
-    weighting, maxset, systematic_noise, systematic_cphase_noise, cp_uv_min)
-    without choking. Pol data preparation does not use any of these knobs --
-    they are simply absorbed by **kwargs.
+    The unified compute_chisqdata_term dispatcher passes every term the same kwargs. The pol
+    leaves use snrcut and, except for m, systematic_noise (tested in TestPolChisqdataSnrcut), and
+    ignore pol, debias, weighting, maxset, systematic_cphase_noise and cp_uv_min.
     """
 
     @staticmethod
@@ -3286,11 +3323,9 @@ class TestPolChisqdataKwargs:
     def _kitchen_sink_kwargs():
         return dict(
             pol='IP',
-            snrcut=3.0,
             debias=True,
             weighting='uniform',
             maxset=True,
-            systematic_noise=0.05,
             systematic_cphase_noise=0.02,
             cp_uv_min=1e6,
         )
@@ -3324,9 +3359,9 @@ class TestPolChisqdataKwargs:
 
     def test_chisqdata_pvis_nfft_still_accepts_fft_kwargs(self, gauss_im_pol, obs_nfft):
         from ehtim.imaging.pol_imager_utils import chisqdata_pvis_nfft
-        # Standard kwargs are inert; FFT kwargs (fft_pad_factor, p_rad) still work.
+        # The ignored standard kwargs are accepted, and the FFT kwargs still work
         out = chisqdata_pvis_nfft(obs_nfft, gauss_im_pol,
-                                  pol='IP', snrcut=3.0, fft_pad_factor=2, p_rad=2)
+                                  pol='IP', maxset=True, fft_pad_factor=2, p_rad=2)
         assert len(out) == 3  # (vis, sigma, A) triple
 
     def test_chisqdata_m_nfft_still_accepts_fft_kwargs(self, gauss_im_pol, obs_nfft):
@@ -3340,6 +3375,183 @@ class TestPolChisqdataKwargs:
         out = chisqdata_vvis_nfft(obs_nfft, gauss_im_pol,
                                   weighting='uniform', fft_pad_factor=2, p_rad=2)
         assert len(out) == 3
+
+
+class TestPolChisqdataSnrcut:
+    """Pol data terms apply snrcut and systematic noise as the Stokes I terms do, with no systematic noise on m.
+
+    The SNR cut also drops rows with missing data, which real data can have: the CASA-calibrated
+    set of the 2017 M87 polarization release lacks the cross-hands on some rows.
+    """
+
+    N_CROSS = 10  # rows with NaN RL/LR: pvis and m go missing
+    N_PAR = 5     # further rows with NaN RR: vvis and m go missing
+    N_SIG = 3     # further rows with NaN RL/LR sigma but finite data: pvis and m go missing
+
+    # data field, sigma field, and whether the term also lists the conjugate baselines
+    FIELDS = {"pvis": ("pvis", "psigma", True), "m": ("m", "msigma", True),
+              "vvis": ("vvis", "vsigma", False)}
+
+    @pytest.fixture(scope="class")
+    def obs_missing(self, obs_pol_direct):
+        """The polarized test observation with RL/LR missing on some rows, RR on others, and RL/LR sigma on a few."""
+        obs = obs_pol_direct.switch_polrep("circ")
+        data = obs.data.copy()
+        data["rlvis"][:self.N_CROSS] = np.nan
+        data["lrvis"][:self.N_CROSS] = np.nan
+        data["rrvis"][self.N_CROSS:self.N_CROSS + self.N_PAR] = np.nan
+        sig_rows = slice(self.N_CROSS + self.N_PAR, self.N_CROSS + self.N_PAR + self.N_SIG)
+        data["rlsigma"][sig_rows] = np.nan
+        data["lrsigma"][sig_rows] = np.nan
+        obs.data = data
+        return obs
+
+    @pytest.fixture(scope="class")
+    def obs_all_missing(self, obs_pol_direct):
+        """The polarized test observation with RL, LR and RR missing on every row."""
+        obs = obs_pol_direct.switch_polrep("circ")
+        data = obs.data.copy()
+        for field in ("rlvis", "lrvis", "rrvis"):
+            data[field][:] = np.nan
+        obs.data = data
+        return obs
+
+    @staticmethod
+    def _call(dtype, ttype, obs, im, **kwargs):
+        import ehtim.imaging.pol_imager_utils as pu
+        if ttype == "direct":
+            mask = np.ones(im.imvec.size, dtype=bool)
+            return getattr(pu, f"chisqdata_{dtype}")(obs, im, mask, **kwargs)
+        return getattr(pu, f"chisqdata_{dtype}_nfft")(obs, im, **kwargs)
+
+    @staticmethod
+    def _check_uv(A, ttype, im, uv):
+        # the Fourier operator must be built on the uv points of the rows kept
+        from ehtim.observing.obs_helpers import ftmatrix
+        if ttype == "direct":
+            mask = np.ones(im.imvec.size, dtype=bool)
+            np.testing.assert_array_equal(
+                A, ftmatrix(im.psize, im.xdim, im.ydim, uv, pulse=im.pulse, mask=mask))
+        else:
+            np.testing.assert_array_equal(A[0].uv, uv)
+
+    # pvis and m are unpacked with conj=True, which lists each row twice
+    @pytest.mark.parametrize("dtype, ndrop, conj", [
+        ("pvis", N_CROSS + N_SIG, True), ("m", N_CROSS + N_PAR + N_SIG, True), ("vvis", N_PAR, False),
+    ])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_drops_missing_rows_with_no_snrcut(self, obs_missing, gauss_im_pol, dtype, ndrop,
+                                               conj, ttype):
+        """Each pol term, direct and nfft, drops the rows it cannot use even with snrcut=0."""
+        data, sigma, A = self._call(dtype, ttype, obs_missing, gauss_im_pol)
+        nrows = len(obs_missing.data) * (2 if conj else 1)
+        ndrop = ndrop * (2 if conj else 1)
+        assert len(data) == len(sigma) == nrows - ndrop
+        assert np.all(np.isfinite(data)) and np.all(np.isfinite(sigma))
+        nuv = A.shape[0] if ttype == "direct" else len(A[0].uv)
+        assert nuv == len(data)
+
+    @pytest.mark.parametrize("dtype", ["pvis", "m", "vvis"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_all_rows_missing_raises(self, obs_all_missing, gauss_im_pol, dtype, ttype):
+        """Each pol term, direct and nfft, raises an error naming the term when no rows are left."""
+        with pytest.raises(ValueError, match=f"^{dtype}: no data points left"):
+            self._call(dtype, ttype, obs_all_missing, gauss_im_pol)
+
+    @pytest.mark.parametrize("dtype", ["pvis", "m", "vvis"])
+    def test_snrcut_above_every_row_raises(self, obs_pol_direct, gauss_im_pol, dtype):
+        """An snrcut above every data point raises an error naming the term."""
+        with pytest.raises(ValueError, match=f"^{dtype}: no data points left"):
+            self._call(dtype, "direct", obs_pol_direct, gauss_im_pol, snrcut=1e12)
+
+    @pytest.mark.parametrize("dtype", ["pvis", "m", "vvis"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_snrcut_drops_low_snr_rows(self, obs_pol_direct, gauss_im_pol, dtype, ttype):
+        """Each pol term, direct and nfft, keeps exactly the rows with |data|/sigma at or above snrcut."""
+        dfield, sfield, conj = self.FIELDS[dtype]
+        rows = obs_pol_direct.unpack(["u", "v", dfield, sfield], conj=conj)
+        snr = np.abs(rows[dfield]) / rows[sfield]
+        cut = np.median(snr)
+        keep = snr >= cut
+        assert 0 < keep.sum() < len(keep)
+        data, sigma, A = self._call(dtype, ttype, obs_pol_direct, gauss_im_pol, snrcut=cut)
+        np.testing.assert_array_equal(data, rows[dfield][keep])
+        np.testing.assert_array_equal(sigma, rows[sfield][keep])
+        self._check_uv(A, ttype, gauss_im_pol, np.column_stack((rows["u"], rows["v"]))[keep])
+
+    @pytest.mark.parametrize("dtype", ["pvis", "vvis"])
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_systematic_noise_inflates_pvis_and_vvis_sigmas(self, obs_pol_direct, gauss_im_pol,
+                                                            dtype, ttype):
+        """pvis and vvis add sqrt(2) times the noise fraction times |data| to sigma in quadrature, as Stokes I does."""
+        dfield, sfield, conj = self.FIELDS[dtype]
+        rows = obs_pol_direct.unpack([dfield, sfield], conj=conj)
+        frac = 0.05
+        want = np.sqrt(rows[sfield]**2 + (np.sqrt(2) * frac * np.abs(rows[dfield]))**2)
+        data, sigma, _ = self._call(dtype, ttype, obs_pol_direct, gauss_im_pol,
+                                    systematic_noise=frac)
+        np.testing.assert_array_equal(data, rows[dfield])
+        np.testing.assert_allclose(sigma, want, rtol=1e-12)
+
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_systematic_noise_leaves_m_alone(self, obs_pol_direct, gauss_im_pol, ttype):
+        """m is a ratio, like a closure quantity, so it gets no systematic noise."""
+        base = self._call("m", ttype, obs_pol_direct, gauss_im_pol)
+        noisy = self._call("m", ttype, obs_pol_direct, gauss_im_pol, systematic_noise=0.05)
+        np.testing.assert_array_equal(base[0], noisy[0])
+        np.testing.assert_array_equal(base[1], noisy[1])
+
+    @pytest.mark.parametrize("dtype", ["pvis", "vvis"])
+    def test_per_site_systematic_noise(self, obs_pol_direct, gauss_im_pol, dtype):
+        """A per-site noise dict adds both sites' levels in quadrature, and a negative level drops that site's baselines."""
+        dfield, sfield, conj = self.FIELDS[dtype]
+        rows = obs_pol_direct.unpack(["t1", "t2", dfield, sfield], conj=conj)
+        site_a, site_b, site_c = sorted(set(rows["t1"]) | set(rows["t2"]))[:3]
+        noise = {site_a: 0.1, site_b: 0.05, site_c: -1}
+        f1 = np.array([noise.get(site, 0.) for site in rows["t1"]])
+        f2 = np.array([noise.get(site, 0.) for site in rows["t2"]])
+        keep = (f1 >= 0) & (f2 >= 0)
+        assert 0 < keep.sum() < len(keep)
+        want = np.sqrt(rows[sfield]**2 + (f1**2 + f2**2) * np.abs(rows[dfield])**2)[keep]
+        data, sigma, _ = self._call(dtype, "direct", obs_pol_direct, gauss_im_pol,
+                                    systematic_noise=noise)
+        np.testing.assert_array_equal(data, rows[dfield][keep])
+        np.testing.assert_allclose(sigma, want, rtol=1e-12)
+
+    @pytest.mark.parametrize("dtype", ["pvis", "m", "vvis"])
+    def test_clean_data_come_through_unchanged(self, obs_pol_direct, gauss_im_pol, dtype):
+        """With nothing missing and no cut or noise, the data and sigmas come through unchanged."""
+        dfield, sfield, conj = self.FIELDS[dtype]
+        rows = obs_pol_direct.unpack([dfield, sfield], conj=conj)
+        data, sigma, _ = self._call(dtype, "direct", obs_pol_direct, gauss_im_pol)
+        np.testing.assert_array_equal(data, rows[dfield])
+        np.testing.assert_array_equal(sigma, rows[sfield])
+
+    # The Imager builds its data here, and use_jax images from that same data
+    @pytest.mark.parametrize("ttype", ["direct", "nfft"])
+    def test_pol_imager_with_no_cross_hands_raises(self, obs_all_missing, gauss_im_pol, ttype):
+        """Setting up P imaging with every cross-hand missing raises an error naming the term."""
+        with pytest.raises(ValueError, match="^pvis: no data points left"):
+            eh.imager.Imager(
+                obs_all_missing, gauss_im_pol, prior_im=gauss_im_pol,
+                flux=gauss_im_pol.total_flux(),
+                data_term={"pvis": 1}, reg_term={"hw": 1},
+                ttype=ttype, pol="P", maxit=5,
+            )
+
+    def test_pol_imaging_with_missing_cross_hands_is_finite(self, obs_missing, gauss_im_pol):
+        """P imaging with missing cross-hands gives a finite image and chi^2."""
+        imgr = eh.imager.Imager(
+            obs_missing, gauss_im_pol, prior_im=gauss_im_pol,
+            flux=gauss_im_pol.total_flux(),
+            data_term={"pvis": 1}, reg_term={"hw": 1},
+            ttype="direct", pol="P", maxit=5,
+        )
+        out = imgr.make_image_P(show_updates=False)
+        chi2 = obs_missing.polchisq(out, dtype="pvis", ttype="direct")
+        assert np.all(np.isfinite(out.qvec)) and np.all(np.isfinite(out.uvec))
+        assert np.isfinite(imgr.out_last().total_flux())
+        assert np.isfinite(chi2)
 
 
 class TestComputeChisqdataTerm:

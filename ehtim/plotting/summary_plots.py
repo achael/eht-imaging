@@ -20,6 +20,7 @@
 
 
 import datetime
+import os
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -73,7 +74,7 @@ def imgsum(im_or_mov, obs, obs_uncal, outname, outdir='.', title='imgsum', comme
            debias (bool): debias visibility amplitudes before computing chisq or not
            cp_uv_min (bool): minimum uv-distance cutoff for including a baseline in closure phase
 
-           sysnoise (float): percent systematic noise added in quadrature
+           sysnoise (float): fractional systematic noise per site, added to sigma in quadrature (0.01 for 1%)
            syscnoise (float): closure phase systematic noise in degrees added in quadrature
 
            snrcut (dict): a dictionary of snrcut values for each quantity
@@ -113,7 +114,7 @@ def imgsum(im_or_mov, obs, obs_uncal, outname, outdir='.', title='imgsum', comme
         for key in snrcut_dict.keys():
             snrcut_dict[key] = snrcut
 
-    with PdfPages(outname) as pdf:
+    with PdfPages(os.path.join(outdir, outname)) as pdf:
         titlestr = f'Summary Sheet for {im_or_mov.source} on MJD {im_or_mov.mjd}'
 
         # pdf metadata
@@ -794,11 +795,11 @@ def imgsum_pol(im, obs, obs_uncal, outname,
            dtermplots (bool): plot the d-terms or not
            mplots (bool): plot the fractional polarizations or not
            pplots (bool): plot the P=RL polarization or not
-           mplots (bool): plot the Q data or not
-           pplots (bool): plot the U data or not
+           qplots (bool): plot the Q data or not
+           uplots (bool): plot the U data or not
 
            ebar (bool): include error bars or not
-           sysnoise (float): percent systematic noise added in quadrature
+           sysnoise (float): fractional systematic noise per site, added to sigma in quadrature (0.01 for 1%)
 
        Returns:
 
@@ -851,7 +852,7 @@ def imgsum_pol(im, obs, obs_uncal, outname,
     if(np.any(im.ivec == 0)):
         im.ivec += 1.e-50*np.max(im.ivec)
 
-    with PdfPages(outname) as pdf:
+    with PdfPages(os.path.join(outdir, outname)) as pdf:
         titlestr = f'Summary Sheet for {im.source} on MJD {im.mjd}'
 
         # pdf metadata
@@ -981,7 +982,7 @@ def imgsum_pol(im, obs, obs_uncal, outname,
         # obs_uncal.reorder_tarr_snr()
 
         # compute chi^2
-        chi2pvis = obs.polchisq(im, dtype='m', ttype='nfft',
+        chi2pvis = obs.polchisq(im, dtype='pvis', ttype='nfft',
                                 systematic_noise=sysnoise)
         chi2m = obs.polchisq(im, dtype='m', ttype='nfft',
                              systematic_noise=sysnoise)
@@ -990,7 +991,7 @@ def imgsum_pol(im, obs, obs_uncal, outname,
         chi2uvis = obs.chisq(im, dtype='vis', ttype='nfft',
                              systematic_noise=sysnoise, pol='U')
 
-        chi2pvis_uncal = obs_uncal.polchisq(im, dtype='m', ttype='nfft',
+        chi2pvis_uncal = obs_uncal.polchisq(im, dtype='pvis', ttype='nfft',
                                             systematic_noise=sysnoise)
         chi2m_uncal = obs_uncal.polchisq(im, dtype='m', ttype='nfft',
                                          systematic_noise=sysnoise)
