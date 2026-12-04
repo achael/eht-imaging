@@ -981,7 +981,7 @@ def imgsum_pol(im, obs, obs_uncal, outname,
         # obs_uncal.reorder_tarr_snr()
 
         # compute chi^2
-        chi2pvis = obs.polchisq(im, dtype='m', ttype='nfft',
+        chi2pvis = obs.polchisq(im, dtype='pvis', ttype='nfft',
                                 systematic_noise=sysnoise)
         chi2m = obs.polchisq(im, dtype='m', ttype='nfft',
                              systematic_noise=sysnoise)
@@ -990,7 +990,7 @@ def imgsum_pol(im, obs, obs_uncal, outname,
         chi2uvis = obs.chisq(im, dtype='vis', ttype='nfft',
                              systematic_noise=sysnoise, pol='U')
 
-        chi2pvis_uncal = obs_uncal.polchisq(im, dtype='m', ttype='nfft',
+        chi2pvis_uncal = obs_uncal.polchisq(im, dtype='pvis', ttype='nfft',
                                             systematic_noise=sysnoise)
         chi2m_uncal = obs_uncal.polchisq(im, dtype='m', ttype='nfft',
                                          systematic_noise=sysnoise)
