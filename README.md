@@ -32,16 +32,25 @@ Installing with pip will install the required libraries automatically ([numpy](h
 
 ## Imaging performance
 
-Multithreading in SciPy and FINUFFT can slow imaging when idle worker threads
-busy-wait between iterations. Set these variables in your shell before starting Python:
+For the fastest imaging, set these in your shell before starting Python or Jupyter:
 
 ```bash
 export OPENBLAS_THREAD_TIMEOUT=4
 export OMP_WAIT_POLICY=PASSIVE
 ```
 
-In tests on a multicore machine with a standard NumPy and SciPy install, imaging
-ran 13 to 22 times faster.
+They let idle threads in NumPy, SciPy and FINUFFT sleep instead of keeping the CPU busy
+while they wait. Without them, imaging still works, but images a few hundred pixels across
+can be several times slower (up to about 10 times in our tests). EHT-sized images are only
+a little slower.
+
+You usually don't need to set the number of threads. ehtim picks it for FINUFFT (the
+default `nfft` transform) from the image size and the number of visibilities. If you run
+several imaging jobs at once, for example in a multiprocessing pool, set
+`OMP_NUM_THREADS` to the number of cores each job should use (for example
+`export OMP_NUM_THREADS=4`), and ehtim will stay within it. Imaging with jax on the CPU is
+the exception: apart from the nfft, jax runs on its own threads and does not read
+`OMP_NUM_THREADS`. To choose the count for one imager, pass `nfft_nthreads` to the `Imager`.
 
 ## Optional Dependencies
 Certain functions require packages not in the default install:

@@ -252,9 +252,94 @@ def test_nfft_eps_default_is_1e_6():
     assert ehc.NFFT_EPS_DEFAULT == 1e-6
 
 
-def test_nfft_nthreads_default_lets_finufft_choose():
-    """0 means finufft picks its own thread count."""
+def test_nfft_nthreads_default_is_auto():
+    """0 means the thread count is chosen from the transform size."""
     assert ehc.NFFT_NTHREADS_DEFAULT == 0
+
+
+def test_finufft_nthreads_uses_one_thread_for_eht_sized_transforms():
+    """A 64x64 image with a few thousand points gets one thread."""
+    assert obsh.finufft_nthreads(64, 64, 6453) == 1
+
+
+def test_finufft_nthreads_grows_with_size_up_to_the_core_count(monkeypatch):
+    """The thread count grows with the work, up to the number of available cores."""
+    monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.delenv("OMP_WAIT_POLICY", raising=False)
+    assert obsh.finufft_nthreads(64, 64, 200_000) == 3            # 216k of work: 3 threads
+    assert obsh.finufft_nthreads(256, 256, 1000) == 4            # the grid alone counts as 262k cells
+    assert obsh.finufft_nthreads(512, 512, 10_000_000) == 16     # capped at the 16 available cores
+
+
+def test_finufft_nthreads_uses_more_threads_when_idle_threads_sleep(monkeypatch):
+    """With OMP_WAIT_POLICY=PASSIVE a mid-sized transform gets several threads, not one."""
+    monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.delenv("OMP_WAIT_POLICY", raising=False)
+    assert obsh.finufft_nthreads(128, 128, 30_000) == 1
+    monkeypatch.setenv("OMP_WAIT_POLICY", "passive")
+    assert obsh.finufft_nthreads(128, 128, 30_000) == 5           # 95k of work: 5 threads
+    assert obsh.finufft_nthreads(64, 64, 300) == 1
+
+
+def test_finufft_nthreads_stays_within_omp_num_threads(monkeypatch):
+    """A pool that sets OMP_NUM_THREADS gets no more threads than that per worker."""
+    monkeypatch.setattr(obsh.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    assert obsh.finufft_nthreads(400, 400, 2_000_000) == 1
+    monkeypatch.setenv("OMP_NUM_THREADS", "4,2")
+    assert obsh.finufft_nthreads(400, 400, 2_000_000) == 4
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    assert obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=3).nthreads == 3
+
+
+def test_plan_picks_threads_from_size_when_nthreads_is_zero():
+    """nthreads=0 makes the plan choose the thread count from the transform size."""
+    plan = obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=0)
+    assert plan.nthreads == 1
+
+
+def test_plan_keeps_an_explicit_thread_count():
+    """An explicit nthreads is used as given."""
+    plan = obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=3)
+    assert plan.nthreads == 3
+
+
+def test_plan_passes_its_thread_count_to_finufft(monkeypatch):
+    """Both finufft plans are built with the chosen or explicit thread count."""
+    seen = []
+    real_plan = obsh.finufft.Plan
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("nthreads"))
+        return real_plan(*args, **kwargs)
+
+    monkeypatch.setattr(obsh.finufft, "Plan", spy)
+    obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=0)
+    obsh.FINUFFTPlan(64, 64, _uv_points(500) * 1e-9, nthreads=3)
+    assert seen == [1, 1, 3, 3]
+
+
+@pytest.mark.jax
+def test_jax_path_passes_the_plans_thread_count_to_jax_finufft(monkeypatch):
+    """The jax transform runs with the plan's thread count, chosen or explicit."""
+    jax_finufft = pytest.importorskip("jax_finufft")
+    import jax.numpy as jnp
+
+    seen = []
+    real_nufft2 = jax_finufft.nufft2
+
+    def spy(*args, **kwargs):
+        opts = kwargs.get("opts")
+        seen.append(None if opts is None else opts.nthreads)
+        return real_nufft2(*args, **kwargs)
+
+    monkeypatch.setattr(jax_finufft, "nufft2", spy)
+    for nthreads in (0, 3):
+        info = obsh.NFFTInfo(16, 16, 1e-10, ehc.PULSE_DEFAULT, 2, 2, _uv_points(8), nthreads=nthreads)
+        obsh.nufft2_backend(jnp.ones(16 * 16), info).block_until_ready()
+    assert seen == [1, 3]
 
 
 def test_nthreads_is_a_recognized_finufft_option(recwarn):

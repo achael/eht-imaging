@@ -26,6 +26,7 @@ except ImportError:
 
 import copy
 import itertools as it
+import os
 import sys
 import warnings
 import zlib
@@ -1476,6 +1477,48 @@ def ftmatrix_centered(im, pdim, xdim, ydim, uvlist, pulse=ehc.PULSE_DEFAULT):
 ##################################################################################################
 # FFT & NFFT helper functions
 ##################################################################################################
+# Each finufft thread should get at least this much work (points plus upsampled grid cells);
+# below that, starting the thread costs more than it saves.
+NFFT_WORK_PER_THREAD = 65536
+# With OMP_WAIT_POLICY=PASSIVE idle threads sleep instead of spinning, so extra threads
+# pay off on smaller transforms.
+NFFT_WORK_PER_THREAD_PASSIVE = 16384
+
+
+def finufft_nthreads(xdim, ydim, npts):
+    """Return a finufft thread count for a transform of this size.
+
+    Small transforms, such as EHT-sized images, run fastest on one thread. Larger ones get
+    one thread per NFFT_WORK_PER_THREAD of work (points plus upsampled grid cells), or per
+    NFFT_WORK_PER_THREAD_PASSIVE when OMP_WAIT_POLICY=PASSIVE, up to the number of
+    available cores, or OMP_NUM_THREADS if that is set and smaller.
+
+    Parameters
+    ----------
+    xdim, ydim : int
+        Image size in pixels.
+    npts : int
+        Number of nonuniform (u, v) points.
+
+    Returns
+    -------
+    int
+        Number of threads, at least 1.
+    """
+    work = npts + 4 * xdim * ydim     # grid counted at 2x per axis, finufft's largest upsampling
+    per_thread = NFFT_WORK_PER_THREAD
+    if os.environ.get("OMP_WAIT_POLICY", "").strip().upper() == "PASSIVE":
+        per_thread = NFFT_WORK_PER_THREAD_PASSIVE
+    try:
+        ncores = len(os.sched_getaffinity(0))
+    except AttributeError:            # not available on macOS
+        ncores = os.cpu_count() or 1
+    omp_limit = os.environ.get("OMP_NUM_THREADS", "").split(",")[0].strip()
+    if omp_limit.isdigit() and int(omp_limit) > 0:
+        ncores = min(ncores, int(omp_limit))
+    return int(max(1, min(ncores, work // per_thread)))
+
+
 class FINUFFTPlan:
     """Stateful 2D NFFT at fixed nonuniform (u, v) points.
 
@@ -1486,12 +1529,18 @@ class FINUFFTPlan:
     The .f_hat / .f / .trafo() / .adjoint() API surface is preserved for
     backwards compatibility with the old pynfft.NFFT implementation, so
     every existing NFFT consumer in the codebase stays untouched.
+
+    nthreads=0 picks the thread count from the transform size (see finufft_nthreads);
+    any other value is passed to finufft as given.
     """
 
     def __init__(self, xdim, ydim, uv_finufft, eps=ehc.NFFT_EPS_DEFAULT,
                  nthreads=ehc.NFFT_NTHREADS_DEFAULT):
         x = np.ascontiguousarray(uv_finufft[:, 0])
         y = np.ascontiguousarray(uv_finufft[:, 1])
+        if nthreads == 0:
+            nthreads = finufft_nthreads(xdim, ydim, len(x))
+        self.nthreads = nthreads
         self._fwd = finufft.Plan(2, (xdim, ydim), n_trans=1, eps=eps,
                                  isign=-1, dtype='complex128', nthreads=nthreads)
         self._fwd.setpts(x, y)
@@ -1515,8 +1564,9 @@ class NFFTInfo:
 
     eps is the requested relative accuracy of the NFFT.
 
-    nthreads is the thread count finufft may use per transform, 0 meaning
-    finufft's own choice. Prefer it to OMP_NUM_THREADS, which OpenBLAS shares.
+    nthreads is the number of threads finufft may use per transform; 0 chooses it from
+    the transform size, never above OMP_NUM_THREADS if that is set. The jax path uses the
+    same count, plan.nthreads, on the CPU; it has no effect on a GPU.
 
     npad and p_rad are accepted for backwards compatibility with the
     old pynfft.NFFT implementation but are unused under finufft, which
@@ -1541,7 +1591,7 @@ class NFFTInfo:
         self.eps = eps
         self.nthreads = nthreads
         self.uv_finufft = uv_finufft  # (-pi, pi] nonuniform points, for jax_finufft.nufft2
-        # plan is the stateful finufft plan (numpy path only); jax uses uv_finufft.
+        # plan is the stateful finufft plan (numpy path); jax uses uv_finufft and plan.nthreads.
         self.plan = FINUFFTPlan(self.xdim, self.ydim, uv_finufft, eps=eps, nthreads=nthreads)
 
         phases = np.exp(-1j*np.pi*(uv_scaled[:, 0] + uv_scaled[:, 1]))
@@ -1565,7 +1615,7 @@ def nufft2_backend(imvec, nfft_info):
         nfft_info.plan.trafo()
         return nfft_info.plan.f.copy()
     else:
-        # jax_finufft autodiffs the transform; the finufft plan is not used here.
+        # jax_finufft autodiffs the transform; only the plan's thread count is used here.
         transform = getattr(nfft_info, "_sharded_transform", None)
         if transform is not None:
             # multi-GPU: imaging.sharding injects a custom_vjp sharded transform here --
@@ -1573,9 +1623,10 @@ def nufft2_backend(imvec, nfft_info):
             # replaced by an explicit forward nufft1 (see make_sharded_value_and_grad).
             return transform(f_hat.astype(xp.complex128))
         from jax_finufft import nufft2
+        from jax_finufft.options import Opts
         uvf = nfft_info.uv_finufft
         return nufft2(f_hat.astype(xp.complex128), uvf[:, 0], uvf[:, 1],
-                      iflag=-1, eps=nfft_info.eps)
+                      iflag=-1, eps=nfft_info.eps, opts=Opts(nthreads=nfft_info.plan.nthreads))
 
 
 class SamplerInfo:
