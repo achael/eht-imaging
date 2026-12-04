@@ -1858,7 +1858,7 @@ def dashboard(
         pol1/pol2 once the cal-table mixed-pol schema lands.
     show_model : bool
         Whether to compute and overlay model traces in panel 2.
-    ttype : {'direct', 'fast', 'nfft'}
+    ttype : {'direct', 'nfft'}
         Transform type for the model-visibility computation.
     plotp : bool
         Overlay EVPA polarization ticks on the Stokes-I image and show the

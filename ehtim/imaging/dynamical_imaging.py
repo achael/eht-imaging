@@ -48,7 +48,7 @@ from ehtim.imaging.imager_utils import (
     regularizer,
     regularizergrad,
 )
-from ehtim.observing.obs_helpers import ticks
+from ehtim.observing.obs_helpers import check_ttype, ticks
 
 Fast_Convolve = True # This option will not wrap the convolution around the image
 
@@ -1161,7 +1161,7 @@ recalculate_chisqdata = True,  ttype = 'nfft', fft_pad_factor=2, **kwargs):
            minimizer_method (str): Minimizer method (e.g., 'L-BFGS-B' or 'CG')
            update_interval (int): Print convergence status every update_interval steps
            norm_reg (bool): If True, normalizes regularizer terms
-           ttype (str): The Fourier transform type; options are 'fast', 'direct', 'nfft'
+           ttype (str): The Fourier transform type; options are 'direct', 'nfft'
 
            stochastic_optics (bool): If True, stochastic optics imaging is used.
            scattering_model (ScatteringModel): Optional specification of the ScatteringModel object.
@@ -1173,6 +1173,9 @@ minimizer_method = 'L-BFGS-B', update_interval = 1
     """
 
     global A1_List, A2_List, A3_List, data1_List, data2_List, data3_List, sigma1_List, sigma2_List, sigma3_List
+
+    # Check here, since the chisqdata calls below swallow their errors
+    check_ttype(ttype)
 
     # Make a list of frames if a movie is passed
     if isinstance(init_ims, list):
@@ -1856,7 +1859,7 @@ maxit=200, J_factor = 0.001, stop=1.0e-10, ipynb=False, refresh_interval = 1000,
        Uses I = exp(I') change of variables.
        Obsdata_List is a list of Obsdata objects, InitIm_List is a list of Image objects, and Prior is an Image object.
        Returns list of Image objects, one per frame (unless a flow or stochastic optics is used)
-       ttype = 'direct' or 'fast' or 'nfft'
+       ttype = 'direct' or 'nfft'
     """
 
     global A1_List, A2_List, A3_List, data1_List, data2_List, data3_List, sigma1_List, sigma2_List, sigma3_List

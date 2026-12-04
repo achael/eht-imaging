@@ -1144,8 +1144,8 @@ class Movie:
                obs (Obsdata): existing observation with baselines where the FT will be sampled
                repeat (bool): if True, repeat the movie to fill up the observation interval
                sgrscat (bool): if True, the visibilites are blurred by the Sgr A* scattering kernel
-               ttype (str): if "fast", use FFT to produce visibilities. Else "direct" for DTFT
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
+               fft_pad_factor (float): not used; kept for backward compatibility
 
                zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                       Otherwise return None
@@ -1162,11 +1162,9 @@ class Movie:
         if (np.abs(self.rf - obs.rf)/obs.rf > tolerance):
             raise Exception("Movie frequency is not the same as observation frequency!")
 
-        if ttype == 'direct' or ttype == 'fast' or ttype == 'nfft':
-            if verbose:
-                print("Producing clean visibilities from movie with " + ttype + " FT . . . ")
-        else:
-            raise Exception(f"ttype={ttype}, options for ttype are 'direct', 'fast', 'nfft'")
+        obsh.check_ttype(ttype)
+        if verbose:
+            print("Producing clean visibilities from movie with " + ttype + " FT . . . ")
 
         # Get data
         obslist = obs.tlist()
@@ -1271,8 +1269,8 @@ class Movie:
            Args:
                obs_in (Obsdata): existing observation with baselines where the FT will be sampled
                repeat (bool): if True, repeat the movie to fill up the observation interval
-               ttype (str):  "fast" or "nfft" or "direct"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               ttype (str):  "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
                add_th_noise (bool): if True, baseline-dependent thermal noise is added
@@ -1415,8 +1413,8 @@ class Movie:
                elevmax (float): station maximum elevation in degrees
                no_elevcut_space (bool): if True, do not apply elevation cut to orbiters
 
-               ttype (str): "fast", "nfft" or "dtft"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in the FFT
+               ttype (str): "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
                fix_theta_GMST (bool): if True, stops earth rotation to sample fixed u,v
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
@@ -1524,8 +1522,8 @@ class Movie:
                t_int (float): if not zero, overrides the vex scan lengths
 
                polrep_obs (str): 'stokes' or 'circ' sets the data polarimetric representation
-               ttype (str): "fast" or "nfft" or "dtft"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               ttype (str): "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
                fix_theta_GMST (bool): if True, stops earth rotation to sample fixed u,v
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel

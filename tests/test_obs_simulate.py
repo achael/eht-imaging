@@ -287,18 +287,14 @@ class TestSampleVisTtypeParity:
                 err_msg=f"direct vs nfft mismatch on {field}",
             )
 
-    def test_fast_matches_direct(self, asymmetric_image, array):
-        """ttype='fast' (FFT + interpolation) matches direct to a looser tolerance."""
-        obs_direct = _observe(asymmetric_image, array, "direct")
-        obs_fast = _observe(asymmetric_image, array, "fast")
-        np.testing.assert_allclose(
-            obs_fast.data["vis"], obs_direct.data["vis"],
-            rtol=1e-2, atol=5e-3,
-        )
-
 
 class TestSampleVisBranches:
     """Direct coverage of sample_vis flags and error paths."""
+
+    def test_options_after_ttype_are_keyword_only(self, asymmetric_image):
+        """Passing the arguments after ttype by position raises a TypeError."""
+        with pytest.raises(TypeError):
+            os_sim.sample_vis(asymmetric_image, np.array([[1e9, 1e9]]), False, "stokes", "direct", 2)
 
     def test_invalid_uv_shape_raises(self, asymmetric_image):
         with pytest.raises(Exception, match="list of pairs"):
@@ -314,6 +310,15 @@ class TestSampleVisBranches:
         odd = odd.add_gauss(1.0, (50 * eh.RADPERUAS, 50 * eh.RADPERUAS, 0, 0, 0))
         with pytest.raises(Exception, match="odd image dimensions"):
             os_sim.sample_vis(odd, np.array([[1e9, 1e9]]), ttype="nfft")
+
+    @pytest.mark.parametrize("ttype, message", [
+        ("fast", "removed in ehtim 2.0"),
+        ("nft", "ttype must be 'direct' or 'nfft'"),
+    ])
+    def test_unsupported_ttype_raises(self, asymmetric_image, ttype, message):
+        # An unknown ttype used to fall through to the slow direct transform
+        with pytest.raises(ValueError, match=message):
+            os_sim.sample_vis(asymmetric_image, np.array([[1e9, 1e9]]), ttype=ttype)
 
     def test_polrep_obs_circ(self, asymmetric_image_pol, obs):
         uv = np.column_stack([obs.data["u"], obs.data["v"]])
@@ -905,22 +910,11 @@ class TestAddNoiseLegacy:
         np.testing.assert_array_equal(o1["vis"], o2["vis"])
 
 
-def test_observe_fast_ttype_warns_deprecated(gauss_im, observe):
-    """Forward sampling with ttype='fast' emits the sampling-context
-    DeprecationWarning (no gradient note — those values are correct)."""
-    with pytest.warns(DeprecationWarning, match=r"ttype='fast'") as w:
+def test_observe_fast_ttype_raises(gauss_im, observe):
+    with pytest.raises(ValueError, match="removed in ehtim 2.0"):
         observe(gauss_im, ttype="fast")
-    assert "gradient" not in str(w.list[0].message)
 
 
-def test_warn_fast_ttype_deprecated_helper():
-    """The sampling helper does not mention gradients."""
-    with pytest.warns(DeprecationWarning, match=r"ttype='fast'") as w:
-        obsh.warn_fast_ttype_deprecated()
-    assert "gradient" not in str(w.list[0].message)
-
-
-def test_warn_fast_ttype_deprecated_imaging_helper():
-    """The imaging helper additionally notes that gradients are inaccurate."""
-    with pytest.warns(DeprecationWarning, match=r"gradients are inaccurate"):
-        obsh.warn_fast_ttype_deprecated_imaging()
+@pytest.mark.parametrize("ttype", ["direct", "nfft"])
+def test_check_ttype_accepts_the_supported_transforms(ttype):
+    obsh.check_ttype(ttype)

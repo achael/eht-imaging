@@ -167,9 +167,6 @@ class Image:
         self.source = str(source)
         self.mjd = int(mjd)
 
-        # Cached FFT of the image
-        self.cached_fft = {}
-
         if time > 24:
             self.mjd += int((time - time % 24) / 24)
             self.time = float(time % 24)
@@ -2612,8 +2609,8 @@ class Image:
         return im_new
 
     def sample_uv(self, uv, polrep_obs='stokes',
-                  sgrscat=False,  ttype='nfft',
-                  cache=False, fft_pad_factor=2,
+                  sgrscat=False,  ttype='nfft', *,
+                  fft_pad_factor=2,
                   zero_empty_pol=True, verbose=True):
         """Sample the image on the selected uv points without creating an Obsdata object.
 
@@ -2622,9 +2619,8 @@ class Image:
                polrep_obs (str): 'stokes' or 'circ' sets the data polarimetric representation
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
 
-               ttype (str):  "fast" or "nfft" or "direct"
-               cache (bool): Use cached fft for 'fast' mode -- deprecated, use nfft instead!
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               ttype (str):  "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
                zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                       Otherwise return None
                verbose (bool): Boolean value controls output prints.
@@ -2637,21 +2633,20 @@ class Image:
             raise Exception("polrep_obs must be either 'stokes' or 'circ'")
 
         data = simobs.sample_vis(self, uv, polrep_obs=polrep_obs, sgrscat=sgrscat,
-                                 ttype=ttype, cache=cache, fft_pad_factor=fft_pad_factor,
+                                 ttype=ttype, fft_pad_factor=fft_pad_factor,
                                  zero_empty_pol=zero_empty_pol, verbose=verbose)
         return data
 
-    def observe_same_nonoise(self, obs, sgrscat=False, ttype="nfft",
-                             cache=False, fft_pad_factor=2,
+    def observe_same_nonoise(self, obs, sgrscat=False, ttype="nfft", *,
+                             fft_pad_factor=2,
                              zero_empty_pol=True, verbose=True):
         """Observe the image on the same baselines as an existing observation  without noise.
 
            Args:
                obs (Obsdata): the existing observation
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
-               ttype (str):  "fast" or "nfft" or "direct"
-               cache (bool): Use cached fft for 'fast' mode -- deprecated, use nfft instead!
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               ttype (str):  "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
                zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                       Otherwise return None
                verbose (bool): Boolean value controls output prints.
@@ -2667,11 +2662,9 @@ class Image:
         if (np.abs(self.rf - obs.rf) / obs.rf > tolerance):
             raise Exception("Image frequency is not the same as observation frequency!")
 
-        if (ttype == 'direct' or ttype == 'fast' or ttype == 'nfft'):
-            if verbose:
-                print("Producing clean visibilities from image with " + ttype + " FT . . . ")
-        else:
-            raise Exception(f"ttype={ttype}, options for ttype are 'direct', 'fast', 'nfft'")
+        obsh.check_ttype(ttype)
+        if verbose:
+            print("Producing clean visibilities from image with " + ttype + " FT . . . ")
 
         # Copy data to be safe
         obsdata = copy.deepcopy(obs.data)
@@ -2679,7 +2672,7 @@ class Image:
         # Extract uv datasample
         uv = obsh.recarr_to_ndarr(obsdata[['u', 'v']], 'f8')
         data = simobs.sample_vis(self, uv, sgrscat=sgrscat, polrep_obs=obs.polrep,
-                                 ttype=ttype, cache=cache, fft_pad_factor=fft_pad_factor,
+                                 ttype=ttype, fft_pad_factor=fft_pad_factor,
                                  zero_empty_pol=zero_empty_pol, verbose=verbose)
 
         # put visibilities into the obsdata
@@ -2725,8 +2718,8 @@ class Image:
 
            Args:
                obs_in (Obsdata): the existing observation
-               ttype (str):  "fast" or "nfft" or "direct"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               ttype (str):  "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
                add_th_noise (bool): if True, baseline-dependent thermal noise is added
@@ -2783,7 +2776,7 @@ class Image:
             np.random.seed(seed=seed)
 
         obs = self.observe_same_nonoise(obs_in, sgrscat=sgrscat,ttype=ttype,
-                                        cache=False, fft_pad_factor=fft_pad_factor,
+                                        fft_pad_factor=fft_pad_factor,
                                         zero_empty_pol=True, verbose=verbose)
 
         # Jones Matrix Corruption & Calibration
@@ -2884,8 +2877,8 @@ class Image:
                elevmax (float): station maximum elevation in degrees
                no_elevcut_space (bool): if True, do not apply elevation cut to orbiters
 
-               ttype (str): "fast", "nfft" or "dtft"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in the FFT
+               ttype (str): "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
                fix_theta_GMST (bool): if True, stops earth rotation to sample fixed u,v
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
@@ -3008,8 +3001,8 @@ class Image:
                                    otherwise advance after 2x the scan length
 
                polrep_obs (str): 'stokes' or 'circ' sets the data polarimetric representation
-               ttype (str): "fast" or "nfft" or "dtft"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               ttype (str): "nfft" or "direct"
+               fft_pad_factor (float): not used; kept for backward compatibility
                fix_theta_GMST (bool): if True, stops earth rotation to sample fixed u,v
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel

@@ -4,7 +4,7 @@ Every analytic gradient -- chi-squared data terms, regularizers, and the pol
 change-of-variables transforms -- is checked against central finite differences
 of its own scalar value, in pure numpy. The jax-autodiff parity check is the
 separate second opinion in test_objective_jax.py; cross-transform value/gradient
-consistency (direct vs fast vs nfft) lives in test_chisquared.py.
+consistency (direct vs nfft) lives in test_chisquared.py.
 
 Structure -- parallel Stokes-I / pol / spectral sections, term lists at the top:
 
@@ -128,8 +128,8 @@ def _chisqdata_kwargs(ttype):
     """
     kw = dict(systematic_noise=0.0, snrcut=0.0, debias=False, weighting="natural",
               maxset=False, cp_uv_min=False, systematic_cphase_noise=0.0)
-    if ttype in ("fast", "nfft"):
-        kw.update(fft_pad_factor=10, p_rad=12, conv_func="gaussian", order=3)
+    if ttype == "nfft":
+        kw.update(fft_pad_factor=10, p_rad=12)
     return kw
 
 

@@ -9,8 +9,8 @@ function with the same signature as the single-device one, so the optax loop in
 There are two ways to divide the work:
 
 - `shard_axis="baseline"` gives each GPU a slice of the visibilities. This is the general
-  case: any data term and transform the jax backend supports (so not `fast`, `logamp` or
-  the `_diag` closures).
+  case: any data term and transform the jax backend supports (so not `logamp` or the
+  `_diag` closures).
 - `shard_axis="frequency"` gives each GPU a few frequency channels. It needs
   multifrequency data (`n_obs > 1`), dense vis/amp terms only (closure terms and nfft are
   rejected), and the same number of visibilities in every channel. With fewer channels
@@ -326,8 +326,7 @@ def make_sharded_value_and_grad(initvec, config, which_solve, data_tuples,
                         datterm = datterm + dat_term[dname] * (chi2[key] * correction[key] - 1.0)
                 return datterm + regterm_of(imcur, aux["prior"])
         else:
-            # only 'direct' reaches here: check_jax_supported above rejects 'fast', whose
-            # gridded operator is a tuple and used to reach _pad_rows and raise IndexError.
+            # only 'direct' reaches here
             # direct: the operator is a dense (Nvis, Npix) matrix (or a list of them for
             # closure terms). Shard its rows; differentiating the dense matmul through
             # shard_map is correct, so the default jax.value_and_grad(loss) is used.

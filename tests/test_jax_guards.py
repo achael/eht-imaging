@@ -37,14 +37,14 @@ class TestCheckJaxSupported:
     def test_supported_transforms_pass(self, ttype):
         check_jax_supported(ttype, ["vis", "amp", "cphase", "logcamp"])
 
-    def test_fast_transform_is_refused(self):
-        with pytest.raises(ValueError, match="ttype='fast'"):
-            check_jax_supported("fast", ["vis"])
+    def test_unknown_transform_is_refused(self):
+        with pytest.raises(ValueError, match="ttype='bogus'"):
+            check_jax_supported("bogus", ["vis"])
 
     def test_the_refusal_names_a_working_alternative(self):
         # a guard that only says no is not much better than the tracer error it replaces
         with pytest.raises(ValueError, match="nfft"):
-            check_jax_supported("fast", ["vis"])
+            check_jax_supported("bogus", ["vis"])
 
     @pytest.mark.parametrize("term", ["cphase_diag", "logcamp_diag"])
     def test_diag_closure_terms_are_refused(self, term):
@@ -65,32 +65,20 @@ class TestCheckJaxSupported:
 # ============================== through the Imager ==============================
 @requires_jax
 class TestImagerRefusesUnsupportedJaxRuns:
-    def test_fast_ttype_with_use_jax(self, obs_direct, gauss_im, gauss_prior):
-        with pytest.raises(ValueError, match="ttype='fast'"):
-            _imager(obs_direct, gauss_im, gauss_prior, ttype="fast").make_image(
-                use_jax=True, show_updates=False)
-
-    def test_fast_ttype_on_the_optax_path_without_use_jax(self, obs_direct, gauss_im,
-                                                          gauss_prior):
+    def test_diag_dataterm_on_the_optax_path_without_use_jax(self, obs_direct, gauss_im,
+                                                             gauss_prior):
         # the subtle one: an optax optimizer builds the jax objective itself, so use_jax
         # is not what decides whether jax runs. Keying the guard on the flag alone would
         # let this straight through to the tracer error.
-        with pytest.raises(ValueError, match="ttype='fast'"):
-            _imager(obs_direct, gauss_im, gauss_prior, ttype="fast").make_image(
-                optimizer="optax-lbfgs", show_updates=False)
+        imgr = _imager(obs_direct, gauss_im, gauss_prior, data_term={"cphase_diag": 1})
+        with pytest.raises(ValueError, match="cphase_diag"):
+            imgr.make_image(optimizer="optax-lbfgs", show_updates=False)
 
     @pytest.mark.parametrize("term", ["cphase_diag", "logcamp_diag"])
     def test_diag_dataterm_with_use_jax(self, obs_direct, gauss_im, gauss_prior, term):
         with pytest.raises(ValueError, match=term):
             _imager(obs_direct, gauss_im, gauss_prior, data_term={term: 1}).make_image(
                 use_jax=True, show_updates=False)
-
-    def test_fast_ttype_on_numpy_is_untouched(self, obs_direct, gauss_im, gauss_prior):
-        # control: the guard must not fire on the default numpy path, where fast works
-        with pytest.warns(DeprecationWarning):
-            out = _imager(obs_direct, gauss_im, gauss_prior, ttype="fast").make_image(
-                show_updates=False)
-        assert np.all(np.isfinite(out.imvec))
 
     def test_diag_dataterm_on_numpy_is_untouched(self, obs_direct, gauss_im, gauss_prior):
         # control: _diag closures image fine on numpy, they are only missing jax kernels
@@ -108,21 +96,6 @@ class TestImagerRefusesUnsupportedJaxRuns:
 # ============================== sharding and survey ==============================
 @requires_jax
 class TestShardingGuards:
-    def test_baseline_sharding_refuses_fast_ttype(self, obs_direct, gauss_im, gauss_prior):
-        # 'fast' used to reach _pad_rows and raise IndexError: its operator is a tuple, so
-        # the isinstance branch was taken before the NotImplementedError below it.
-        jax = pytest.importorskip("jax")
-        from ehtim.imaging.sharding import build_mesh, make_sharded_value_and_grad
-        imgr = _imager(obs_direct, gauss_im, gauss_prior, ttype="fast")
-        imgr.init_imager()
-        args = (imgr._init_arr, imgr._config, imgr._which_solve, imgr._data_tuples,
-                imgr._logfreqratio_list, len(imgr.obslist_next), imgr.dat_term_next,
-                imgr.reg_term_next, imgr._prior_arr, imgr.norm_reg, imgr._regparams(),
-                imgr._embed_mask)
-        mesh = build_mesh(devices=jax.devices()[:1])
-        with pytest.raises(ValueError, match="ttype='fast'"):
-            make_sharded_value_and_grad(*args, mesh=mesh, shard_axis="baseline")
-
     def test_build_mesh_without_gpus_points_at_the_mesh_kwarg(self, monkeypatch):
         # monkeypatched rather than skipped, so it runs on GPU boxes too
         jax = pytest.importorskip("jax")
@@ -174,10 +147,12 @@ class TestBackendBuildersAreGuardedToo:
                 imgr.reg_term_next, imgr._prior_arr, imgr.norm_reg, imgr._regparams(),
                 imgr._embed_mask)
 
-    def test_value_and_grad_factory_refuses_fast(self, obs_direct, gauss_im, gauss_prior):
+    def test_value_and_grad_factory_refuses_diag_terms(self, obs_direct, gauss_im,
+                                                       gauss_prior):
         from ehtim.imaging.imager_backend import make_value_and_grad_jax
-        args = self._args(_imager(obs_direct, gauss_im, gauss_prior, ttype="fast"))
-        with pytest.raises(ValueError, match="ttype='fast'"):
+        args = self._args(_imager(obs_direct, gauss_im, gauss_prior,
+                                  data_term={"cphase_diag": 1}))
+        with pytest.raises(ValueError, match="cphase_diag"):
             make_value_and_grad_jax(*args)
 
     def test_objective_factory_refuses_diag_terms(self, obs_direct, gauss_im, gauss_prior):
@@ -186,12 +161,6 @@ class TestBackendBuildersAreGuardedToo:
                                   data_term={"cphase_diag": 1}))
         with pytest.raises(ValueError, match="cphase_diag"):
             make_objective_jax(*args)
-
-    def test_survey_refuses_fast(self, obs_direct, gauss_im, gauss_prior):
-        from ehtim.imaging.survey_gpu import run_survey_gpu
-        with pytest.raises(ValueError, match="ttype='fast'"):
-            run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior, ttype="fast"),
-                           weight_grid={"tv": np.array([1.0])}, maxit=2)
 
     def test_survey_refuses_diag_terms(self, obs_direct, gauss_im, gauss_prior):
         from ehtim.imaging.survey_gpu import run_survey_gpu

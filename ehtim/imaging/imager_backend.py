@@ -58,9 +58,9 @@ REGULARIZERS_ISPECTRAL = REGULARIZERS_SPECIND + REGULARIZERS_CURV
 REGULARIZERS_POLSPECTRAL = REGULARIZERS_SPECIND_P + REGULARIZERS_CURV_P + REGULARIZERS_RM + REGULARIZERS_CM
 REGULARIZERS_SPECTRAL = REGULARIZERS_ISPECTRAL + REGULARIZERS_POLSPECTRAL
 
-# What the jax backend covers. 'fast' has no jaxified kernels, so it dies once a value is
-# traced; the _diag closures never reach a kernel at all, since their ragged dtype=object
-# data is rejected by device_put. 'logamp' is numpy-only but is a valid dispatch key.
+# What the jax backend covers. The _diag closures never reach a kernel, since their ragged
+# dtype=object data is rejected by device_put. 'logamp' is numpy-only but is a valid
+# dispatch key.
 JAX_TTYPES = ['direct', 'nfft']
 JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 
@@ -68,38 +68,29 @@ JAX_UNSUPPORTED_DATATERMS = ['cphase_diag', 'logamp', 'logcamp_diag']
 MEANPOL_INIT = 0.2     # mean polarization fraction
 SIGMAPOL_INIT = 1.e-2  # perturbation scale
 
-# Random floor used when embedding masked images for the chi^2 terms (fast/nfft only); it has
+# Random floor used when embedding masked images for the chi^2 terms (nfft only); it has
 # no effect because these calls leave clipfloor at 0
 EMBED_RANDOMFLOOR = True
 
-# `logamp` aliases `amp` (same data product). Pol dtypes have no `fast`.
+# `logamp` aliases `amp` (same data product).
 _CHISQDATA_DISPATCH = {
     'vis':          {'direct': imutils.chisqdata_vis,
-                     'fast':   imutils.chisqdata_vis_fft,
                      'nfft':   imutils.chisqdata_vis_nfft},
     'amp':          {'direct': imutils.chisqdata_amp,
-                     'fast':   imutils.chisqdata_amp_fft,
                      'nfft':   imutils.chisqdata_amp_nfft},
     'logamp':       {'direct': imutils.chisqdata_amp,
-                     'fast':   imutils.chisqdata_amp_fft,
                      'nfft':   imutils.chisqdata_amp_nfft},
     'bs':           {'direct': imutils.chisqdata_bs,
-                     'fast':   imutils.chisqdata_bs_fft,
                      'nfft':   imutils.chisqdata_bs_nfft},
     'cphase':       {'direct': imutils.chisqdata_cphase,
-                     'fast':   imutils.chisqdata_cphase_fft,
                      'nfft':   imutils.chisqdata_cphase_nfft},
     'cphase_diag':  {'direct': imutils.chisqdata_cphase_diag,
-                     'fast':   imutils.chisqdata_cphase_diag_fft,
                      'nfft':   imutils.chisqdata_cphase_diag_nfft},
     'camp':         {'direct': imutils.chisqdata_camp,
-                     'fast':   imutils.chisqdata_camp_fft,
                      'nfft':   imutils.chisqdata_camp_nfft},
     'logcamp':      {'direct': imutils.chisqdata_logcamp,
-                     'fast':   imutils.chisqdata_logcamp_fft,
                      'nfft':   imutils.chisqdata_logcamp_nfft},
     'logcamp_diag': {'direct': imutils.chisqdata_logcamp_diag,
-                     'fast':   imutils.chisqdata_logcamp_diag_fft,
                      'nfft':   imutils.chisqdata_logcamp_diag_nfft},
     'pvis':         {'direct': polutils.chisqdata_pvis,
                      'nfft':   polutils.chisqdata_pvis_nfft},
@@ -109,47 +100,34 @@ _CHISQDATA_DISPATCH = {
                      'nfft':   polutils.chisqdata_vvis_nfft},
 }
 
-# _diag leaves index the gridded image directly per-baseline; their `fast`
-# variants take imvec rather than the pre-FFT'd vis_arr.
-_DIAG_DTYPES = frozenset({'cphase_diag', 'logcamp_diag'})
-
-# Pol dtypes have no `fast`; entries are (chisq_fn, chisqgrad_fn).
+# Entries are (chisq_fn, chisqgrad_fn).
 _CHISQ_DISPATCH = {
     'vis':          {'is_pol': False,
                      'direct': (imutils.chisq_vis,          imutils.chisqgrad_vis),
-                     'fast':   (imutils.chisq_vis_fft,      imutils.chisqgrad_vis_fft),
                      'nfft':   (imutils.chisq_vis_nfft,     imutils.chisqgrad_vis_nfft)},
     'amp':          {'is_pol': False,
                      'direct': (imutils.chisq_amp,          imutils.chisqgrad_amp),
-                     'fast':   (imutils.chisq_amp_fft,      imutils.chisqgrad_amp_fft),
                      'nfft':   (imutils.chisq_amp_nfft,     imutils.chisqgrad_amp_nfft)},
     'logamp':       {'is_pol': False,
                      'direct': (imutils.chisq_logamp,       imutils.chisqgrad_logamp),
-                     'fast':   (imutils.chisq_logamp_fft,   imutils.chisqgrad_logamp_fft),
                      'nfft':   (imutils.chisq_logamp_nfft,  imutils.chisqgrad_logamp_nfft)},
     'bs':           {'is_pol': False,
                      'direct': (imutils.chisq_bs,           imutils.chisqgrad_bs),
-                     'fast':   (imutils.chisq_bs_fft,       imutils.chisqgrad_bs_fft),
                      'nfft':   (imutils.chisq_bs_nfft,      imutils.chisqgrad_bs_nfft)},
     'cphase':       {'is_pol': False,
                      'direct': (imutils.chisq_cphase,       imutils.chisqgrad_cphase),
-                     'fast':   (imutils.chisq_cphase_fft,   imutils.chisqgrad_cphase_fft),
                      'nfft':   (imutils.chisq_cphase_nfft,  imutils.chisqgrad_cphase_nfft)},
     'cphase_diag':  {'is_pol': False,
                      'direct': (imutils.chisq_cphase_diag,      imutils.chisqgrad_cphase_diag),
-                     'fast':   (imutils.chisq_cphase_diag_fft,  imutils.chisqgrad_cphase_diag_fft),
                      'nfft':   (imutils.chisq_cphase_diag_nfft, imutils.chisqgrad_cphase_diag_nfft)},
     'camp':         {'is_pol': False,
                      'direct': (imutils.chisq_camp,         imutils.chisqgrad_camp),
-                     'fast':   (imutils.chisq_camp_fft,     imutils.chisqgrad_camp_fft),
                      'nfft':   (imutils.chisq_camp_nfft,    imutils.chisqgrad_camp_nfft)},
     'logcamp':      {'is_pol': False,
                      'direct': (imutils.chisq_logcamp,      imutils.chisqgrad_logcamp),
-                     'fast':   (imutils.chisq_logcamp_fft,  imutils.chisqgrad_logcamp_fft),
                      'nfft':   (imutils.chisq_logcamp_nfft, imutils.chisqgrad_logcamp_nfft)},
     'logcamp_diag': {'is_pol': False,
                      'direct': (imutils.chisq_logcamp_diag,      imutils.chisqgrad_logcamp_diag),
-                     'fast':   (imutils.chisq_logcamp_diag_fft,  imutils.chisqgrad_logcamp_diag_fft),
                      'nfft':   (imutils.chisq_logcamp_diag_nfft, imutils.chisqgrad_logcamp_diag_nfft)},
     'pvis':         {'is_pol': True,
                      'direct': (polutils.chisq_p,           polutils.chisqgrad_p),
@@ -284,23 +262,14 @@ class DataWeighting(NamedTuple):
 
 
 class FourierGridParams(NamedTuple):
-    """Bundle of Fourier-grid parameters used by ttype='fast' and ttype='nfft'.
+    """Fourier-grid settings for ttype='nfft'.
 
-    These configure the gridding kernel + grid padding + interpolation order
-    shared between the FFT and NFFT transform paths. Built once per imager
-    run by Imager._fft_params() and passed into compute_data_tuples.
-
-    Field groups:
-      Grid           : fft_pad_factor
-      Gridding kernel: fft_conv_func, fft_gridder_prad
-      Interpolation  : fft_interp_order
-      NFFT accuracy  : nfft_eps
-      NFFT threading : nfft_nthreads
+    Built once per imager run by Imager._fft_params() and passed into
+    compute_data_tuples. finufft picks its own grid and kernel, so fft_pad_factor
+    and fft_gridder_prad are kept for compatibility and do not change its result.
     """
-    fft_pad_factor: float    # zero-padding factor for the Fourier grid (typical: 2)
-    fft_conv_func: str       # gridding convolution kernel ('gaussian', 'pillbox', ...)
-    fft_gridder_prad: float  # gridding kernel half-support in pixels
-    fft_interp_order: int    # interpolation order for grid-sample lookups
+    fft_pad_factor: float    # not used; kept for backward compatibility
+    fft_gridder_prad: float  # not used; kept for backward compatibility
     nfft_eps: float          # requested NFFT relative accuracy (finufft eps)
     nfft_nthreads: int       # threads finufft may use per transform (0 = its own choice)
 
@@ -341,7 +310,7 @@ class ImagerConfig(NamedTuple):
     """
     pol: str                       # imager polarization mode ('I', 'IP', 'IV', 'IPV', 'QU', ...)
     transforms: Sequence[str]      # bounded-value transform stack applied to imcur (e.g. ['log', 'mcv'])
-    ttype: str                     # Fourier transform type ('direct', 'fast', 'nfft')
+    ttype: str                     # Fourier transform type ('direct', 'nfft')
     mf: bool                       # multifrequency-imaging master flag
     mf_config: MfConfig            # nested multifrequency expansion config
 
@@ -784,8 +753,7 @@ def validate_params(prior, init, config, dat_term_keys, reg_term_keys, freq_list
         raise Exception(
             "'simple' and 'gs' regularizers do not work with Stokes Q, U, or V images!")
 
-    if ttype not in ['fast', 'direct', 'nfft']:
-        raise Exception("Possible ttype values are 'fast', 'direct','nfft'!")
+    obsh.check_ttype(ttype)
 
     # Catch errors in multifrequency imaging setup
     if mf:
@@ -821,9 +789,6 @@ def validate_params(prior, init, config, dat_term_keys, reg_term_keys, freq_list
         if pol in ['IPV','IQUV']:
             if 'polcv' not in transforms:
                 raise Exception("Linear+Circular polarization imaging requires 'polcv' transform!")
-
-        if (ttype not in ["direct", "nfft"]):
-            raise Exception("FFT not yet implemented in polarimetric imaging -- use NFFT!")
 
     # catch errors in general imaging setup
     if mf:
@@ -1049,7 +1014,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
 
     Standard dtypes route to imutils.chisqdata_*; pol dtypes route to
     polutils.chisqdata_*. Mask handling is asymmetric across the legacy
-    leaves (standard `fast`/`nfft` do not accept a mask param); this
+    leaves (standard `nfft` leaves do not accept a mask param); this
     function hides that.
 
     Parameters
@@ -1058,7 +1023,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
     prior : ehtim.image.Image
     mask : np.ndarray of bool
         Embedding mask. Passed positionally to direct + pol-nfft helpers;
-        ignored for standard fast/nfft (those helpers do not take mask).
+        ignored for standard nfft (those helpers do not take mask).
     dtype : str
         Must be a key of _CHISQDATA_DISPATCH (12 dtypes).
     config : ImagerConfig
@@ -1075,8 +1040,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
     ttype = config.ttype
     pol = config.pol
 
-    if ttype not in ('direct', 'fast', 'nfft'):
-        raise Exception("Possible ttype values are 'fast', 'direct', 'nfft'!")
+    obsh.check_ttype(ttype)
 
     try:
         by_ttype = _CHISQDATA_DISPATCH[dtype]
@@ -1098,7 +1062,7 @@ def compute_chisqdata_term(obs, prior, mask, dtype, config, **kwargs):
             raise Exception(f"cannot use dterm {dtype} with pol={pol}")
         pol = 'I'
 
-    # Only `direct` leaves take mask positionally; fast/nfft leaves index uv
+    # Only `direct` leaves take mask positionally; nfft leaves index uv
     # coords from obs directly and ignore the embed mask.
     if ttype == 'direct':
         out = helper(obs, prior, mask, pol=pol, **kwargs)
@@ -1134,8 +1098,7 @@ def _warn_if_operator_oversized(A, dtype):
 
 def _lookup_chisq_entry(dtype, ttype):
     """Look up (chisq_fn, chisqgrad_fn, is_pol) for (dtype, ttype). Raises on miss."""
-    if ttype not in ('direct', 'fast', 'nfft'):
-        raise Exception("Possible ttype values are 'fast', 'direct', 'nfft'!")
+    obsh.check_ttype(ttype)
     try:
         entry = _CHISQ_DISPATCH[dtype]
     except KeyError:
@@ -1161,10 +1124,9 @@ def compute_chisq_term(imcur, dtype, A, data, sigma, ttype='direct', mask=None):
     A, data, sigma
         Per-dtype Fourier matrix or matrix-tuple, observed values, and
         sigma values. Same shapes as the legacy leaf-helper signatures.
-    ttype : {'direct', 'fast', 'nfft'}
-        'fast' is not supported for pol dtypes.
+    ttype : {'direct', 'nfft'}
     mask : np.ndarray of bool, optional
-        Embedding mask used by fast / nfft leaves to expand the solver
+        Embedding mask used by nfft leaves to expand the solver
         image back onto the full grid. None or empty => no embedding.
 
     Returns
@@ -1182,9 +1144,6 @@ def compute_chisq_term(imcur, dtype, A, data, sigma, ttype='direct', mask=None):
         else:
             imvec = imutils.embed(imvec, mask, randomfloor=EMBED_RANDOMFLOOR)
 
-    if ttype == 'fast' and dtype not in _DIAG_DTYPES:
-        imvec = obsh.fft_imvec(imvec, A[0])
-
     return chisq_fn(imvec, A, data, sigma)
 
 
@@ -1196,7 +1155,7 @@ def compute_chisqgrad_term(imcur, dtype, A, data, sigma, ttype='direct',
     supplied explicitly -- there is no principled default since the right
     value depends on the imager's pol mode. Standard grad helpers ignore
     `pol_solve`. Returned gradient is sliced back through `mask` for
-    fast / nfft to match the legacy chisqgrad / polchisqgrad return shapes:
+    nfft to match the legacy chisqgrad / polchisqgrad return shapes:
     pol grads are (4, n_masked); standard grads are (n_masked,).
     """
     _, chisqgrad_fn, is_pol = _lookup_chisq_entry(dtype, ttype)
@@ -1210,9 +1169,6 @@ def compute_chisqgrad_term(imcur, dtype, A, data, sigma, ttype='direct',
             imvec = imutils.embed_imarr(imvec, mask, randomfloor=EMBED_RANDOMFLOOR)
         else:
             imvec = imutils.embed(imvec, mask, randomfloor=EMBED_RANDOMFLOOR)
-
-    if ttype == 'fast' and dtype not in _DIAG_DTYPES:
-        imvec = obsh.fft_imvec(imvec, A[0])
 
     if is_pol:
         if pol_solve is None:
@@ -1343,7 +1299,7 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
         Per-data-term knobs forwarded to imutils.chisqdata. See the DataWeighting
         docstring for the field list.
     fourier_grid : FourierGridParams
-        Gridding parameters for ttype='fast' / 'nfft'. See the FourierGridParams
+        Gridding parameters for ttype='nfft'. See the FourierGridParams
         docstring for the field list.
 
     Returns
@@ -1369,9 +1325,7 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
                 systematic_noise=data_weighting.systematic_noise,
                 systematic_cphase_noise=data_weighting.systematic_cphase_noise,
                 cp_uv_min=data_weighting.cp_uv_min,
-                order=fourier_grid.fft_interp_order,
                 fft_pad_factor=fourier_grid.fft_pad_factor,
-                conv_func=fourier_grid.fft_conv_func,
                 p_rad=fourier_grid.fft_gridder_prad,
                 nfft_eps=fourier_grid.nfft_eps,
                 nfft_nthreads=fourier_grid.nfft_nthreads,
@@ -2079,7 +2033,7 @@ def check_jax_supported(ttype, dat_terms):
     Parameters
     ----------
     ttype : str
-        Transform type: 'direct', 'nfft' or 'fast'.
+        Transform type: 'direct' or 'nfft'.
     dat_terms : iterable of str
         Names of the active data terms.
 

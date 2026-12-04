@@ -25,7 +25,6 @@ import copy
 import time as ttime
 
 import numpy as np
-import scipy.ndimage as nd
 from scipy.interpolate import interp1d
 
 import ehtim.const_def as ehc
@@ -180,7 +179,7 @@ def make_uvpoints(array, ra, dec, rf, bw, tint, tadv, tstart, tstop,
 
 
 def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
-               ttype="nfft", cache=False, fft_pad_factor=2, zero_empty_pol=True, verbose=True):
+               ttype="nfft", *, fft_pad_factor=2, zero_empty_pol=True, verbose=True):
     """Observe a image on given baselines with no noise.
 
        Args:
@@ -188,8 +187,8 @@ def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
            uv (ndarray): an array of u,v coordinates
            sgrscat (bool): if True, the visibilites are blurred by the Sgr A* scattering kernel
            polrep_obs (str): 'stokes' or 'circ' sets the data polarimetric representtion
-           ttype (str): 'direct' or 'fast' or 'nfft'
-           fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+           ttype (str): 'direct' or 'nfft'
+           fft_pad_factor (float): not used; kept for backward compatibility
            zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                   Otherwise return None
            verbose (bool): Boolean value controls output prints.
@@ -197,6 +196,8 @@ def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
        Returns:
            (Obsdata): an observation object
     """
+
+    obsh.check_ttype(ttype)
 
     if polrep_obs == 'stokes':
         im = im_org.switch_polrep('stokes', 'I')
@@ -228,75 +229,8 @@ def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
 
     obsdata = []
 
-    # Get visibilities from straightforward FFT
-    if ttype == "fast":
-        obsh.warn_fast_ttype_deprecated()
-
-        # Padded image size
-        npad = fft_pad_factor * np.max((im.xdim, im.ydim))
-        npad = obsh.power_of_two(npad)
-
-        padvalx1 = padvalx2 = int(np.floor((npad - im.xdim)/2.0))
-        if im.xdim % 2:
-            padvalx2 += 1
-        padvaly1 = padvaly2 = int(np.floor((npad - im.ydim)/2.0))
-        if im.ydim % 2:
-            padvaly2 += 1
-
-        imarr = im.imvec.reshape(im.ydim, im.xdim)
-        # imarr.shape is (ydim, xdim): first axis is y, second is x.
-        imarr = np.pad(imarr, ((padvaly1, padvaly2), (padvalx1, padvalx2)),
-                       'constant', constant_values=0.0)
-        npad = imarr.shape[0]
-        if imarr.shape[0] != imarr.shape[1]:
-            raise Exception("FFT padding did not return a square image!")
-
-        # Scaled uv points
-        du = 1.0/(npad*im.psize)
-        uv2 = np.hstack((uv[:, 1].reshape(-1, 1), uv[:, 0].reshape(-1, 1)))
-        uv2 = (uv2/du + 0.5*npad).T
-
-        # Extra phase to match centroid convention
-        phase = np.exp(-1j*np.pi*im.psize*((1+im.xdim % 2)*uv[:, 0] + (1+im.ydim % 2)*uv[:, 1]))
-
-        # Pulse function
-        pulsefac = np.fromiter(
-            (im.pulse(2*np.pi*uvpt[0], 2*np.pi*uvpt[1], im.psize, dom="F") for uvpt in uv), 'c16')
-
-        for i in range(4):
-            pol = pollist[i]
-            imvec = im._imdict[pol]
-            if imvec is None or len(imvec) == 0:
-                if zero_empty_pol:
-                    obsdata.append(np.zeros(len(uv)))
-                else:
-                    obsdata.append(None)
-            else:
-                # FFT for visibilities
-                if pol in im_org.cached_fft:
-                    vis_im = im_org.cached_fft[pol]
-                else:
-                    imarr = imvec.reshape(im.ydim, im.xdim)
-                    imarr = np.pad(imarr, ((padvaly1, padvaly2), (padvalx1, padvalx2)),
-                                   'constant', constant_values=0.0)
-                    vis_im = np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(imarr)))
-                    if cache == 'auto':
-                        im_org.cached_fft[pol] = vis_im
-
-                # Sample the visibilities
-                # default is cubic spline interpolation
-                visre = nd.map_coordinates(np.real(vis_im), uv2)
-                visim = nd.map_coordinates(np.imag(vis_im), uv2)
-                vis = visre + 1j*visim
-
-                # Extra phase and pulse factor
-                vis = vis * phase * pulsefac
-
-                # Return visibilities
-                obsdata.append(vis)
-
     # Get visibilities from the NFFT
-    elif ttype == "nfft":
+    if ttype == "nfft":
 
         if (im.xdim % 2 or im.ydim % 2):
             raise Exception("NFFT doesn't work with odd image dimensions!")

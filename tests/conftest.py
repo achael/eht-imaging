@@ -134,15 +134,6 @@ def obs_direct(gauss_im, eht_array):
 
 
 @pytest.fixture(scope="session")
-def obs_fast(gauss_im, eht_array):
-    """Noise-free observation of Gaussian image using FFT."""
-    return gauss_im.observe(
-        eht_array, TINT_SEC, TADV_SEC, TSTART_HR, TSTOP_HR, BW_HZ,
-        ampcal=True, phasecal=True, ttype="fast", add_th_noise=False,
-    )
-
-
-@pytest.fixture(scope="session")
 def obs_nfft(gauss_im, eht_array):
     """Noise-free observation of Gaussian image using NFFT."""
     return gauss_im.observe(

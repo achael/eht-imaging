@@ -874,7 +874,7 @@ def test_get_image_mf_with_polarization(gauss_im_pol):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("ttype", ["direct", "fast", "nfft"])
+@pytest.mark.parametrize("ttype", ["direct", "nfft"])
 def test_sample_uv_zero_baseline_is_total_flux(gauss_im, ttype):
     uv = np.array([[0.0, 0.0]])
     data = gauss_im.sample_uv(uv, ttype=ttype, verbose=False)
@@ -886,6 +886,17 @@ def test_sample_uv_rejects_bad_polrep(gauss_im):
     with pytest.raises(Exception, match="polrep_obs"):
         gauss_im.sample_uv(np.array([[0.0, 0.0]]), polrep_obs="lin",
                            verbose=False)
+
+
+def test_sample_uv_fast_raises(gauss_im):
+    with pytest.raises(ValueError, match="removed in ehtim 2.0"):
+        gauss_im.sample_uv(np.array([[0.0, 0.0]]), ttype="fast", verbose=False)
+
+
+def test_sample_uv_options_after_ttype_are_keyword_only(gauss_im):
+    """Passing the arguments after ttype by position raises a TypeError."""
+    with pytest.raises(TypeError):
+        gauss_im.sample_uv(np.array([[0.0, 0.0]]), "stokes", False, "direct", 2)
 
 
 def test_observe_same_nonoise_matches_obs_baselines(gauss_im, obs_direct):
@@ -924,6 +935,17 @@ def test_observe_same_nonoise_bad_ttype_raises(gauss_im, obs_direct):
     with pytest.raises(Exception, match="ttype"):
         gauss_im.observe_same_nonoise(obs_direct, ttype="banana",
                                        verbose=False)
+
+
+def test_observe_same_nonoise_fast_raises(gauss_im, obs_direct):
+    with pytest.raises(ValueError, match="removed in ehtim 2.0"):
+        gauss_im.observe_same_nonoise(obs_direct, ttype="fast", verbose=False)
+
+
+def test_observe_same_nonoise_options_after_ttype_are_keyword_only(gauss_im, obs_direct):
+    """Passing the arguments after ttype by position raises a TypeError."""
+    with pytest.raises(TypeError):
+        gauss_im.observe_same_nonoise(obs_direct, False, "direct", 2)
 
 
 def test_observe_creates_obsdata(gauss_im, eht_array):
