@@ -5,6 +5,8 @@ must equal running each grid point on its own, and the prior-FWHM / systematic-n
 must broadcast over the scalar sub-grid and restore the imager. Runnable on CPU (no GPU needed)
 -- the vmap over the hyperparameter grid is the thing under test.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -26,10 +28,10 @@ def _has_gpu():
 requires_gpu = pytest.mark.skipif(not _has_gpu(), reason="no CUDA GPU available")
 
 
-def _imager(obs, gauss_im, prior):
+def _imager(obs, gauss_im, prior, ttype="direct"):
     return eh.imager.Imager(obs, prior, prior_im=prior, flux=gauss_im.total_flux(),
                             data_term={"vis": 1}, reg_term={"simple": 1, "tv": 1},
-                            ttype="direct", maxit=20, epsilon_tv=1e-10)
+                            ttype=ttype, maxit=20, epsilon_tv=1e-10)
 
 
 def test_survey_objective_matches_fixed_weights(obs_direct, gauss_im, gauss_prior):
@@ -117,6 +119,69 @@ def test_survey_batch_matches_single(obs_direct, gauss_im, gauss_prior):
                             weight_grid={"tv": np.array([tv])}, maxit=15)
         assert np.allclose(imgs[b], i1[0], rtol=1e-6, atol=1e-8)
         assert np.allclose(objs[b], o1[0], rtol=1e-6)
+
+
+def _survey_in_both_precisions(obs, gauss_im, gauss_prior, ttype, device=None):
+    """Survey images in float64 and float32, their relative difference, and the float32 run's warnings."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    grid = {"tv": np.array([10.0, 30.0])}   # well regularized, so both precisions should agree closely
+
+    def run():
+        return run_survey_gpu(_imager(obs, gauss_im, gauss_prior, ttype), weight_grid=grid,
+                              maxit=20, device=device)[0]
+
+    im64 = run()
+    jax.config.update("jax_enable_x64", False)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            im32 = run()
+    finally:
+        jax.config.update("jax_enable_x64", True)
+    rel = np.linalg.norm(im32 - im64, axis=1) / np.linalg.norm(im64, axis=1)
+    return im32, rel, caught
+
+
+@pytest.mark.parametrize("ttype", ["direct", "nfft"])
+def test_survey_float32(ttype, obs_direct, obs_nfft, gauss_im, gauss_prior):
+    """With jax's 64-bit mode off, the survey runs in float32 without x64 warnings and matches float64."""
+    obs = obs_direct if ttype == "direct" else obs_nfft
+    im32, rel, caught = _survey_in_both_precisions(obs, gauss_im, gauss_prior, ttype)
+    assert not [str(w.message) for w in caught if "x64" in str(w.message)]
+    assert im32.dtype == np.float32
+    assert np.all(rel < 1e-2), f"float32 and float64 images differ by {rel}"
+
+
+@pytest.mark.gpu
+@requires_gpu
+def test_survey_float32_on_gpu_is_not_tf32(obs_direct, gauss_im, gauss_prior):
+    """A float32 direct survey on the GPU stays close to float64, which TF32 matrix products would not."""
+    _, rel, _ = _survey_in_both_precisions(obs_direct, gauss_im, gauss_prior, "direct",
+                                           device=jax.devices("gpu")[0])
+    assert np.all(rel < 2e-3), f"float32 and float64 images differ by {rel}"
+
+
+@pytest.mark.parametrize("ttype", ["direct", "nfft"])
+def test_survey_float32_x0_in_64bit_mode(ttype, obs_direct, obs_nfft, gauss_im, gauss_prior):
+    """In 64-bit mode a float32 x0 gives the same float64 images as its float64 copy."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    obs = obs_direct if ttype == "direct" else obs_nfft
+    imgr = _imager(obs, gauss_im, gauss_prior, ttype)
+    imgr.init_imager()
+    x32 = np.asarray(imgr._init_vec, np.float32)
+    grid = {"tv": np.array([10.0, 30.0])}
+    from_32 = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x32)[0]
+    from_64 = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x32.astype(np.float64))[0]
+    assert from_32.dtype == np.float64
+    # jax-finufft 1.4's adjoint can change the last bits between runs; float32 would be off by ~1e-7
+    np.testing.assert_allclose(from_32, from_64, rtol=1e-10, atol=1e-12 * np.abs(from_64).max())
+
+
+def test_survey_rejects_terms_the_imager_does_not_use(obs_direct, gauss_im, gauss_prior):
+    """A weight_grid key that isn't one of the Imager's terms raises instead of being ignored."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    with pytest.raises(ValueError, match=r"got \['l1'\]"):
+        run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior), weight_grid={"l1": [1.0, 10.0]})
 
 
 def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):

@@ -181,6 +181,19 @@ def test_objective_traces_once_across_x(imager, x0):
     assert traces["n"] == 1
 
 
+def test_objective_warns_when_64bit_mode_is_off(obs_direct, gauss_im, gauss_prior):
+    """The single-image jax objective warns when jax's 64-bit mode is off."""
+    imgr = eh.imager.Imager(obs_direct, gauss_prior, prior_im=gauss_prior, flux=gauss_im.total_flux(),
+                            data_term={"vis": 1}, reg_term={"simple": 1}, ttype="direct", pol="I")
+    imgr.init_imager()
+    jax.config.update("jax_enable_x64", False)
+    try:
+        with pytest.warns(UserWarning, match="x64 is disabled"):
+            _make_fun(imgr)
+    finally:
+        jax.config.update("jax_enable_x64", True)
+
+
 # ============================== nufft2_backend equality ==============================
 def test_nufft2_backend_numpy_jax_equality():
     # nufft2_backend dispatches finufft (numpy) vs jax_finufft (jax); the two must agree,
@@ -199,6 +212,38 @@ def test_nufft2_backend_numpy_jax_equality():
 
     s_dft = ftmatrix(psize, npix, npix, uv, pulse=pulse) @ imvec
     assert np.allclose(s_np * nfft_info.pulsefac, s_dft, rtol=1e-6, atol=1e-6)  # == DFT
+
+
+def test_nufft2_backend_under_vmap():
+    """vmap over the jax nfft transform and its gradient gives the same as one image at a time."""
+    npix, psize = 16, 200 * eh.RADPERUAS / 16
+    pulse = eh.observing.pulses.trianglePulse2D
+    rng = np.random.default_rng(2)
+    uv = rng.uniform(-2e9, 2e9, size=(40, 2))
+    nfft_info = NFFTInfo(npix, npix, psize, pulse, 1, 2, uv, eps=1e-12)
+    ims = jnp.asarray(rng.standard_normal((3, npix * npix)))
+
+    def power(im):
+        return jnp.sum(jnp.abs(nufft2_backend(im, nfft_info)) ** 2)
+
+    vis = jax.vmap(lambda im: nufft2_backend(im, nfft_info))(ims)
+    grads = jax.vmap(jax.grad(power))(ims)
+    for im, v, g in zip(ims, vis, grads):
+        np.testing.assert_allclose(v, nufft2_backend(im, nfft_info), rtol=1e-10, atol=1e-10)
+        np.testing.assert_allclose(g, jax.grad(power)(im), rtol=1e-10, atol=1e-10)
+
+
+def test_nufft2_backend_float32_image_in_64bit_mode():
+    """In 64-bit mode a float32 image gives the same complex128 visibilities as its float64 copy."""
+    npix, psize = 16, 200 * eh.RADPERUAS / 16
+    pulse = eh.observing.pulses.trianglePulse2D
+    rng = np.random.default_rng(3)
+    uv = rng.uniform(-2e9, 2e9, size=(40, 2))
+    nfft_info = NFFTInfo(npix, npix, psize, pulse, 1, 2, uv, eps=1e-12)
+    im32 = jnp.asarray(rng.standard_normal(npix * npix), dtype=jnp.float32)
+    vis = nufft2_backend(im32, nfft_info)
+    assert vis.dtype == jnp.complex128
+    np.testing.assert_array_equal(vis, nufft2_backend(im32.astype(jnp.float64), nfft_info))
 
 
 # ============================== Polarization ==============================

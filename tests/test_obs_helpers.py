@@ -302,3 +302,33 @@ def test_default_eps_transform_matches_exact_dft():
     got = obsh.nufft2_backend(imvec, info) * info.pulsefac
     want = obsh.ftmatrix(psize, xdim, ydim, uv, pulse=ehc.PULSE_DEFAULT) @ imvec
     assert np.allclose(got, want, rtol=0, atol=1e-5 * np.abs(want).max())
+
+
+def test_jax_nfft_eps_rises_only_in_single_precision():
+    """In complex64 the eps rises to float32's epsilon times the longer side; complex128 keeps it."""
+    tight = obsh.NFFTInfo(64, 128, 1e-10, ehc.PULSE_DEFAULT, 2, 2, _uv_points(8), eps=1e-6)
+    loose = obsh.NFFTInfo(64, 128, 1e-10, ehc.PULSE_DEFAULT, 2, 2, _uv_points(8), eps=1e-3)
+    assert obsh.jax_nfft_eps(tight, np.complex128) == 1e-6
+    assert obsh.jax_nfft_eps(tight, np.complex64) == pytest.approx(np.finfo(np.float32).eps * 128)
+    assert obsh.jax_nfft_eps(loose, np.complex64) == 1e-3
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("xdim, ydim", [(32, 32), (48, 96)])
+def test_single_precision_jax_nfft_runs_at_its_eps(xdim, ydim):
+    """A complex64 jax transform asked for eps 1e-12 runs, and lands within a few times the raised eps."""
+    jax = pytest.importorskip("jax")
+    pytest.importorskip("jax_finufft")
+    info = obsh.NFFTInfo(xdim, ydim, 1e-10, ehc.PULSE_DEFAULT, 2, 2, _uv_points(256), eps=1e-12)
+    imvec = np.random.default_rng(3).uniform(0, 1, size=xdim * ydim)
+    want = obsh.nufft2_backend(imvec, info)
+
+    x64 = jax.config.read("jax_enable_x64")
+    jax.config.update("jax_enable_x64", False)
+    try:
+        got = obsh.nufft2_backend(jax.numpy.asarray(imvec), info)
+    finally:
+        jax.config.update("jax_enable_x64", x64)
+    assert got.dtype == np.complex64
+    err = np.linalg.norm(np.asarray(got) - want) / np.linalg.norm(want)
+    assert err < 5 * obsh.jax_nfft_eps(info, np.complex64)

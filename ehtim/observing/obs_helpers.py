@@ -1550,6 +1550,31 @@ class NFFTInfo:
         self.pulsefac = pulses * phases
 
 
+def jax_nfft_eps(nfft_info, dtype):
+    """Return the eps to pass to jax_finufft for a transform in the given precision.
+
+    In single precision finufft can't be more accurate than about float32's machine epsilon
+    times half the number of pixels along the image's longer side, and may raise an error if
+    asked to be. So for complex64 this returns at least twice that; for complex128 it returns
+    nfft_info.eps.
+
+    Parameters
+    ----------
+    nfft_info : NFFTInfo
+        The term's NFFT information; its eps, xdim and ydim are used.
+    dtype : dtype
+        The transform's complex dtype, complex64 or complex128.
+
+    Returns
+    -------
+    float
+        The eps to use.
+    """
+    if np.dtype(dtype) == np.complex64:
+        return max(nfft_info.eps, float(np.finfo(np.float32).eps) * max(nfft_info.xdim, nfft_info.ydim))
+    return nfft_info.eps
+
+
 def nufft2_backend(imvec, nfft_info):
     """Type-2 NUFFT: uniform image -> nonuniform visibility samples.
 
@@ -1565,17 +1590,22 @@ def nufft2_backend(imvec, nfft_info):
         nfft_info.plan.trafo()
         return nfft_info.plan.f.copy()
     else:
-        # jax_finufft autodiffs the transform; the finufft plan is not used here.
+        # jax_finufft autodiffs the transform (the finufft plan is unused) and needs the image
+        # in the same precision as the points: complex128 in 64-bit mode, complex64 in float32.
+        f_hat = f_hat.astype(xp.result_type(f_hat, nfft_info.uv_finufft, xp.complex64))
         transform = getattr(nfft_info, "_sharded_transform", None)
         if transform is not None:
             # multi-GPU: imaging.sharding injects a custom_vjp sharded transform here --
             # jax_finufft's nufft2 transpose is wrong under shard_map, so its backward is
             # replaced by an explicit forward nufft1 (see make_sharded_value_and_grad).
-            return transform(f_hat.astype(xp.complex128))
-        from jax_finufft import nufft2
+            return transform(f_hat)
+        from jax_finufft import nufft2, ops
+        # jax-finufft's vmap rule reads batching.not_mapped, which jax 0.10.2 and later lack;
+        # set it to None, jax's marker for an unmapped axis, so vmap over nufft2 works.
+        if not hasattr(ops.batching, "not_mapped"):
+            ops.batching.not_mapped = None
         uvf = nfft_info.uv_finufft
-        return nufft2(f_hat.astype(xp.complex128), uvf[:, 0], uvf[:, 1],
-                      iflag=-1, eps=nfft_info.eps)
+        return nufft2(f_hat, uvf[:, 0], uvf[:, 1], iflag=-1, eps=jax_nfft_eps(nfft_info, f_hat.dtype))
 
 
 class SamplerInfo:

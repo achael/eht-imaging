@@ -76,7 +76,7 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
     maxit = int(maxit if maxit is not None else imgr.maxit_next)
     gt, needs_ls = resolve_optax(
         optimizer, {"maxiter": maxit, "maxcor": int(maxcor_lbfgs), "maxls": MAXLS})
-    x0 = put(np.asarray(imgr._init_vec, float) if x0 is None else x0)
+    x0 = put(np.asarray(imgr._init_vec if x0 is None else x0, float))
     init_d = put(np.asarray(imgr._init_arr))
     which_solve, transforms = imgr._which_solve, imgr._config.transforms
 
@@ -86,7 +86,9 @@ def _inner_survey(imgr, weight_grid, regparam_grid, maxit, x0, optimizer, device
         image = transform_imarr(unpack_imarr(x, init_d, which_solve), transforms, which_solve)
         return image, val, chisq_dict(image)
 
-    images, objval, chisqs = jax.jit(jax.vmap(reconstruct))(hparams)
+    # jax's default runs float32 matrix products in TF32 on recent NVIDIA GPUs (about 3 digits)
+    with jax.default_matmul_precision("highest"):
+        images, objval, chisqs = jax.jit(jax.vmap(reconstruct))(hparams)
     grid = {(f"rp_{n[1]}" if isinstance(n, tuple) else n): v for n, v in swept.items()}
     return (np.asarray(images), np.asarray(objval), grid,
             {k: np.asarray(v) for k, v in chisqs.items()})
@@ -100,13 +102,29 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     Single observation only, and jax-supported transforms and data terms only: raises
     ValueError otherwise.
 
+    The survey runs in float64 when jax's 64-bit mode is on and in float32 when it is off,
+    using whichever is on when it starts. ``eh.set_backend('jax')`` turns 64-bit mode on. For a
+    float32 survey, call ``jax.config.update('jax_enable_x64', False)`` before this function.
+    Turn the mode back on with ``jax.config.update('jax_enable_x64', True)`` before imaging a
+    single image with jax, which needs float64 (see the example below).
+
+    Most GPUs are much slower at float64 than at float32 (cards like the A100 and H100 are the
+    exception), so on them a float32 survey can be many times faster. At grid points where the
+    optimizer has converged, float32 and float64 give about the same image; at points that
+    haven't converged, the images can differ. On recent NVIDIA GPUs, jax normally does float32
+    matrix products in a faster but less accurate mode (TF32); the survey turns that off. In
+    float32, ``ttype='nfft'`` uses an eps of at least float32's machine epsilon (about 1.2e-7)
+    times the number of pixels along the image's longer side, since single precision can't do
+    much better.
+
     Parameters
     ----------
     imgr : ehtim.imager.Imager
         Provides the static structure (data, config, prior, active terms). Restored on return.
     weight_grid : dict, optional
         {term_name: 1-D array} sweeping dat_term / reg_term weights, e.g.
-        {"tv": [0, 1, 10, 100], "simple": [1, 10, 100]}.
+        {"tv": [0, 1, 10, 100], "simple": [1, 10, 100]}. Each key must be a data or
+        regularizer term the Imager already uses; any other key raises ValueError.
     regparam_grid : dict, optional
         {field: 1-D array} sweeping RegParams scalars, e.g. {"flux": [0.4, 0.5, 0.6]}.
     prior_fwhm : sequence of float, optional
@@ -134,12 +152,27 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
         {axis_name: 1-D array of length B} giving each row's swept value, for every active axis.
     chisqs : dict
         {data_term: 1-D array of length B} reduced chi^2 of each reconstruction, per data term.
+
+    Examples
+    --------
+    Given an Imager ``imgr`` that uses the 'tv' regularizer, run a survey in float32, then go
+    back to float64 for single-image imaging:
+
+    >>> import jax
+    >>> from ehtim.imaging.survey_gpu import run_survey_gpu
+    >>> jax.config.update('jax_enable_x64', False)
+    >>> images, objval, grid, chisqs = run_survey_gpu(imgr, weight_grid={'tv': [1, 10, 100]})
+    >>> jax.config.update('jax_enable_x64', True)
     """
     if int(maxcor_lbfgs) < 1 or int(maxcor_lbfgs) != maxcor_lbfgs:
         raise ValueError(f"maxcor_lbfgs must be a positive integer, got {maxcor_lbfgs!r}")
 
     weight_grid = weight_grid or {}
     regparam_grid = regparam_grid or {}
+    unknown = sorted(set(weight_grid) - set(imgr.dat_term_next) - set(imgr.reg_term_next))
+    if unknown:
+        raise ValueError(f"weight_grid can only sweep the Imager's own terms "
+                         f"{sorted({**imgr.dat_term_next, **imgr.reg_term_next})}; got {unknown}")
     fwhms = list(prior_fwhm) if prior_fwhm is not None else [None]
     syss = list(sys_noise) if sys_noise is not None else [None]
 
