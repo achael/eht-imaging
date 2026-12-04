@@ -72,10 +72,10 @@ class ShardedLineSearchWarning(UserWarning):
 
 
 class PolWeightingIgnoredWarning(UserWarning):
-    """Emitted when data weighting is set but the polarimetric terms ignore it.
+    """Emitted when uv weighting is set but the polarimetric terms ignore it.
 
-    The polarimetric data terms (pvis, m, vvis) do not use snrcut, systematic noise or
-    uv weighting, so these settings only affect the Stokes-I terms. Suppressible:
+    The polarimetric data terms (pvis, m, vvis) do not use the weighting setting, such as
+    weighting='uniform', so it only affects the Stokes-I terms. Suppressible:
 
         warnings.filterwarnings(
             'ignore', category=ehtim.warnings.PolWeightingIgnoredWarning
@@ -83,16 +83,14 @@ class PolWeightingIgnoredWarning(UserWarning):
     """
 
 
-class PolDataNaNWarning(UserWarning):
-    """Emitted when a polarimetric data term drops rows whose data or sigma is not finite.
+class PolWeightingAppliedWarning(UserWarning):
+    """Emitted when snrcut or systematic noise is applied to the polarimetric data terms.
 
-    Real data can lack some correlations on some rows, often the cross-hands (RL and LR).
-    A missing cross-hand leaves pvis and m undefined there, and a missing parallel hand
-    (RR or LL) leaves m and vvis undefined. These terms drop such rows, as the
-    Stokes-I vis and amp terms do through their SNR cut, and this warning says how many
-    data points were dropped. Suppressible:
+    The polarimetric data terms (pvis, m, vvis) use snrcut and systematic_noise as the
+    Stokes-I terms do, except that m gets no systematic noise. Applying them to polarimetric
+    data is new, so this warning says when it happens. Suppressible:
 
         warnings.filterwarnings(
-            'ignore', category=ehtim.warnings.PolDataNaNWarning
+            'ignore', category=ehtim.warnings.PolWeightingAppliedWarning
         )
     """

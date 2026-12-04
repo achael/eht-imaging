@@ -1286,11 +1286,13 @@ def compute_regularizergrad_term(imvec_or_imarr, regname, mask, **kwargs):
     return grad_fn(imvec_or_imarr, mask=mask, **kwargs)
 
 
-def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
-    """Warn if data weighting is set but the active polarimetric terms ignore it.
+def warn_about_pol_weighting(dat_term_keys, data_weighting):
+    """Warn when data weighting settings reach, or are ignored by, the polarimetric terms.
 
-    The polarimetric chisqdata functions accept the weighting keywords but do not use
-    them, so a setting such as ``snrcut={'pvis': 5}`` has no effect.
+    snrcut and systematic_noise apply to the polarimetric terms as they do to the Stokes-I
+    terms (m gets no systematic noise). That is new, so a nonzero setting gets a warning.
+    The polarimetric terms ignore uv weighting, so a setting such as weighting='uniform'
+    gets a warning too.
 
     Parameters
     ----------
@@ -1305,21 +1307,24 @@ def warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting):
 
     # maxset, cp_uv_min and systematic_cphase_noise only apply to closure terms and debias
     # only to amplitudes; the polarimetric terms are neither
-    ignored = []
+    applied = []
     if any(data_weighting.snrcut.get(term, 0.) for term in pol_terms):
-        ignored.append("snrcut")
+        applied.append("snrcut")
     noise = data_weighting.systematic_noise
-    if any(noise.values()) if isinstance(noise, dict) else noise:
-        ignored.append("systematic_noise")
-    if data_weighting.weighting != "natural":
-        ignored.append(f"weighting={data_weighting.weighting!r}")
-    if not ignored:
-        return
+    has_noise = any(noise.values()) if isinstance(noise, dict) else bool(noise)
+    if has_noise and set(pol_terms) - {"m"}:
+        applied.append("systematic_noise")
+    if applied:
+        note = "; m gets no systematic noise" if "systematic_noise" in applied and "m" in pol_terms else ""
+        warnings.warn(
+            f"applying {' and '.join(applied)} to the polarimetric data terms {pol_terms} is new{note}.",
+            ehw.PolWeightingAppliedWarning, stacklevel=2)
 
-    warnings.warn(
-        f"the polarimetric data terms {pol_terms} ignore {', '.join(ignored)}; "
-        f"data weighting only applies to the Stokes-I terms.",
-        ehw.PolWeightingIgnoredWarning, stacklevel=2)
+    if data_weighting.weighting != "natural":
+        warnings.warn(
+            f"the polarimetric data terms {pol_terms} ignore "
+            f"weighting={data_weighting.weighting!r}; it only applies to the Stokes-I terms.",
+            ehw.PolWeightingIgnoredWarning, stacklevel=2)
 
 
 def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
@@ -1327,8 +1332,9 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
     """Pre-compute (data, sigma, A) tuples for every (data-term, observation) pair.
 
     Dispatches to polutils.polchisqdata for polarimetric terms (in
-    DATATERMS_POL) and imutils.chisqdata for standard terms (in DATATERMS). Warns if
-    data weighting is set but would be ignored by the polarimetric terms.
+    DATATERMS_POL) and imutils.chisqdata for standard terms (in DATATERMS). Warns when
+    snrcut or systematic_noise reaches the polarimetric terms, or uv weighting is ignored by
+    them.
 
     Parameters
     ----------
@@ -1353,7 +1359,7 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
         Values are (data, sigma, A) tuples returned by chisqdata/polchisqdata.
     """
     n_obs = len(obslist)
-    warn_if_pol_terms_ignore_weighting(dat_term_keys, data_weighting)
+    warn_about_pol_weighting(dat_term_keys, data_weighting)
 
     data_tuples = {}
 

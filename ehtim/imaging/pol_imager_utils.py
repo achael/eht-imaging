@@ -16,12 +16,10 @@
 #    You should have received a copy of the GNU General Public License
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import warnings
-
 import matplotlib.pyplot as plt
 import numpy as np
+from numpy.lib.recfunctions import rename_fields
 
-import ehtim.warnings as ehw
 from ehtim.backends import array_namespace
 from ehtim.const_def import (
     FFT_PAD_DEFAULT,
@@ -30,6 +28,7 @@ from ehtim.const_def import (
     NFFT_NTHREADS_DEFAULT,
     RADPERAS,
 )
+from ehtim.imaging.imager_utils import apply_systematic_noise_snrcut
 from ehtim.observing.obs_helpers import NFFTInfo, adjoint_dot, ftmatrix, nufft2_backend, ticks
 
 # Floor on the polarization fraction m for the entropy regularizer: I*log(m) is
@@ -1333,34 +1332,58 @@ def reggrad_vtv2(imarr, mask, **kwargs):
 ##################################################################################################
 # Chi^2 Data functions
 ##################################################################################################
-def _finite_rows(data_arr, dfield, sfield):
-    """Drop rows whose data or sigma is not finite, with a warning saying how many.
+def _unpack_pol_rows(Obsdata, fields, conj, snrcut, systematic_noise):
+    """Unpack a polarimetric data term, applying snrcut and systematic noise as for Stokes I.
 
-    Raises ValueError if no rows are left, since the data term would then have nothing to fit.
+    Rows whose data or sigma is missing fail the SNR cut, so they are dropped too.
+
+    Parameters
+    ----------
+    Obsdata : Obsdata
+        The observation.
+    fields : tuple of str
+        The data, amplitude and sigma fields, such as ('pvis', 'pamp', 'psigma').
+    conj : bool
+        If True, also include the conjugate baselines.
+    snrcut : float
+        Rows whose amplitude over sigma is below this are dropped.
+    systematic_noise : float or dict
+        Fractional systematic noise added to sigma in quadrature, or a per-site dict.
+
+    Returns
+    -------
+    uv : np.ndarray
+        (u, v) of the rows kept, shape (N, 2).
+    data : np.ndarray
+        Data of the rows kept.
+    sigma : np.ndarray
+        Sigma of the rows kept, with the systematic noise added.
+
+    Raises
+    ------
+    ValueError
+        If no rows are left.
     """
-    keep = np.isfinite(data_arr[dfield]) & np.isfinite(data_arr[sfield])
-    if not np.any(keep):
-        raise ValueError(f"{dfield}: no data points left after dropping those with missing data or sigma; "
-                         f"remove {dfield!r} from the data terms")
-    ndrop = len(keep) - np.count_nonzero(keep)
-    if ndrop:
-        warnings.warn(f"{dfield}: dropped {ndrop} of {len(keep)} data points with missing data or sigma",
-                      ehw.PolDataNaNWarning, stacklevel=3)
-    return data_arr[keep]
+    data_arr = Obsdata.unpack(['t1', 't2', 'u', 'v', *fields], conj=conj)
+    # The Stokes I helper reads the data, amplitude and sigma under these names
+    data_arr = rename_fields(data_arr, dict(zip(fields, ('vis', 'amp', 'sigma'))))
+    (uv, data, _, sigma) = apply_systematic_noise_snrcut(data_arr, systematic_noise, snrcut, 'I')
+    if len(data) == 0:
+        raise ValueError(f"{fields[0]}: no data points left after the SNR cut, which also drops "
+                         f"missing data; lower snrcut or remove {fields[0]!r} from the data terms")
+    return (uv, data, sigma)
 
 def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
     """Return the visibilities, sigmas, and fourier matrix for an observation, prior, mask.
 
-    Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
-    unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
-    compute_data_tuples warns if snrcut, systematic_noise or weighting is set.
+    Applies snrcut and systematic_noise as the Stokes I vis term does, which also drops rows
+    with missing data. The other standard-chisqdata kwargs are accepted and ignored.
     """
 
-    data_arr = Obsdata.unpack(['u','v','pvis','psigma'], conj=True)
-    data_arr = _finite_rows(data_arr, 'pvis', 'psigma')
-    uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
-    vis = data_arr['pvis']
-    sigma = data_arr['psigma']
+    snrcut = kwargs.get('snrcut', 0.)
+    systematic_noise = kwargs.get('systematic_noise', 0.)
+    (uv, vis, sigma) = _unpack_pol_rows(Obsdata, ('pvis', 'pamp', 'psigma'), True,
+                                        snrcut, systematic_noise)
     A = ftmatrix(Prior.psize, Prior.xdim, Prior.ydim, uv, pulse=Prior.pulse, mask=mask)
 
     return (vis, sigma, A)
@@ -1368,8 +1391,7 @@ def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):
 def chisqdata_pvis_nfft(Obsdata, Prior, **kwargs):
     """Return the visibilities, sigmas, and nfft plan for an observation.
 
-    Ignores the weighting keywords, like the direct version; compute_data_tuples warns if
-    snrcut, systematic_noise or weighting is set.
+    Applies snrcut and systematic_noise like the direct version.
     """
 
     # unpack keyword args
@@ -1377,13 +1399,12 @@ def chisqdata_pvis_nfft(Obsdata, Prior, **kwargs):
     p_rad = kwargs.get('p_rad', GRIDDER_P_RAD_DEFAULT)
     nfft_eps = kwargs.get('nfft_eps', NFFT_EPS_DEFAULT)
     nfft_nthreads = kwargs.get('nfft_nthreads', NFFT_NTHREADS_DEFAULT)
+    snrcut = kwargs.get('snrcut', 0.)
+    systematic_noise = kwargs.get('systematic_noise', 0.)
 
     # unpack data
-    data_arr = Obsdata.unpack(['u','v','pvis','psigma'], conj=True)
-    data_arr = _finite_rows(data_arr, 'pvis', 'psigma')
-    uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
-    vis = data_arr['pvis']
-    sigma = data_arr['psigma']
+    (uv, vis, sigma) = _unpack_pol_rows(Obsdata, ('pvis', 'pamp', 'psigma'), True,
+                                        snrcut, systematic_noise)
 
     # get NFFT info
     npad = int(fft_pad_factor * np.max((Prior.xdim, Prior.ydim)))
@@ -1397,16 +1418,13 @@ def chisqdata_pvis_nfft(Obsdata, Prior, **kwargs):
 def chisqdata_m(Obsdata, Prior, mask, **kwargs):
     """Return the pol ratios, sigmas, and fourier matrix for an observation, prior, mask.
 
-    Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
-    unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
-    compute_data_tuples warns if snrcut, systematic_noise or weighting is set.
+    Applies snrcut as the Stokes I terms do, which also drops rows with missing data. m is a
+    ratio, like a closure quantity, so it gets no systematic noise. The other
+    standard-chisqdata kwargs are accepted and ignored.
     """
 
-    mdata = Obsdata.unpack(['u','v','m','msigma'], conj=True)
-    mdata = _finite_rows(mdata, 'm', 'msigma')
-    uv = np.hstack((mdata['u'].reshape(-1,1), mdata['v'].reshape(-1,1)))
-    m = mdata['m']
-    sigmam = mdata['msigma']
+    snrcut = kwargs.get('snrcut', 0.)
+    (uv, m, sigmam) = _unpack_pol_rows(Obsdata, ('m', 'mamp', 'msigma'), True, snrcut, 0.)
     A = ftmatrix(Prior.psize, Prior.xdim, Prior.ydim, uv, pulse=Prior.pulse, mask=mask)
 
     return (m, sigmam, A)
@@ -1414,8 +1432,7 @@ def chisqdata_m(Obsdata, Prior, mask, **kwargs):
 def chisqdata_m_nfft(Obsdata, Prior, **kwargs):
     """Return the pol ratios, sigmas, and nfft plan for an observation.
 
-    Ignores the weighting keywords, like the direct version; compute_data_tuples warns if
-    snrcut, systematic_noise or weighting is set.
+    Applies snrcut like the direct version, with no systematic noise.
     """
 
     # unpack keyword args
@@ -1423,13 +1440,10 @@ def chisqdata_m_nfft(Obsdata, Prior, **kwargs):
     p_rad = kwargs.get('p_rad', GRIDDER_P_RAD_DEFAULT)
     nfft_eps = kwargs.get('nfft_eps', NFFT_EPS_DEFAULT)
     nfft_nthreads = kwargs.get('nfft_nthreads', NFFT_NTHREADS_DEFAULT)
+    snrcut = kwargs.get('snrcut', 0.)
 
     # unpack data
-    mdata = Obsdata.unpack(['u','v','m','msigma'], conj=True)
-    mdata = _finite_rows(mdata, 'm', 'msigma')
-    uv = np.hstack((mdata['u'].reshape(-1,1), mdata['v'].reshape(-1,1)))
-    m = mdata['m']
-    sigmam = mdata['msigma']
+    (uv, m, sigmam) = _unpack_pol_rows(Obsdata, ('m', 'mamp', 'msigma'), True, snrcut, 0.)
 
     # get NFFT info
     npad = int(fft_pad_factor * np.max((Prior.xdim, Prior.ydim)))
@@ -1443,16 +1457,14 @@ def chisqdata_m_nfft(Obsdata, Prior, **kwargs):
 def chisqdata_vvis(Obsdata, Prior, mask, **kwargs):
     """Return the visibilities, sigmas, and fourier matrix for an observation, prior, mask.
 
-    Accepts and ignores standard-chisqdata kwargs (pol, snrcut, debias, etc.) so the
-    unified compute_chisqdata_term dispatcher can pass them uniformly across all dtypes.
-    compute_data_tuples warns if snrcut, systematic_noise or weighting is set.
+    Applies snrcut and systematic_noise as the Stokes I vis term does, which also drops rows
+    with missing data. The other standard-chisqdata kwargs are accepted and ignored.
     """
 
-    data_arr = Obsdata.unpack(['u','v','vvis','vsigma'], conj=False)
-    data_arr = _finite_rows(data_arr, 'vvis', 'vsigma')
-    uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
-    vis = data_arr['vvis']
-    sigma = data_arr['vsigma']
+    snrcut = kwargs.get('snrcut', 0.)
+    systematic_noise = kwargs.get('systematic_noise', 0.)
+    (uv, vis, sigma) = _unpack_pol_rows(Obsdata, ('vvis', 'vamp', 'vsigma'), False,
+                                        snrcut, systematic_noise)
     A = ftmatrix(Prior.psize, Prior.xdim, Prior.ydim, uv, pulse=Prior.pulse, mask=mask)
 
     return (vis, sigma, A)
@@ -1460,8 +1472,7 @@ def chisqdata_vvis(Obsdata, Prior, mask, **kwargs):
 def chisqdata_vvis_nfft(Obsdata, Prior, **kwargs):
     """Return the visibilities, sigmas, and nfft plan for an observation.
 
-    Ignores the weighting keywords, like the direct version; compute_data_tuples warns if
-    snrcut, systematic_noise or weighting is set.
+    Applies snrcut and systematic_noise like the direct version.
     """
 
     # unpack keyword args
@@ -1469,13 +1480,12 @@ def chisqdata_vvis_nfft(Obsdata, Prior, **kwargs):
     p_rad = kwargs.get('p_rad', GRIDDER_P_RAD_DEFAULT)
     nfft_eps = kwargs.get('nfft_eps', NFFT_EPS_DEFAULT)
     nfft_nthreads = kwargs.get('nfft_nthreads', NFFT_NTHREADS_DEFAULT)
+    snrcut = kwargs.get('snrcut', 0.)
+    systematic_noise = kwargs.get('systematic_noise', 0.)
 
     # unpack data
-    data_arr = Obsdata.unpack(['u','v','vvis','vsigma'], conj=False)
-    data_arr = _finite_rows(data_arr, 'vvis', 'vsigma')
-    uv = np.hstack((data_arr['u'].reshape(-1,1), data_arr['v'].reshape(-1,1)))
-    vis = data_arr['vvis']
-    sigma = data_arr['vsigma']
+    (uv, vis, sigma) = _unpack_pol_rows(Obsdata, ('vvis', 'vamp', 'vsigma'), False,
+                                        snrcut, systematic_noise)
 
     # get NFFT info
     npad = int(fft_pad_factor * np.max((Prior.xdim, Prior.ydim)))
