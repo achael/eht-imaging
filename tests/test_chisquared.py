@@ -1,6 +1,6 @@
-"""Tests for chi-squared cross-transform consistency (direct, fast, nfft).
+"""Tests for chi-squared cross-transform consistency (direct, nfft).
 
-Verifies that chi-squared values and gradients AGREE across DFT, FFT, and NFFT for all
+Verifies that chi-squared values and gradients AGREE between DFT and NFFT for all
 data types -- a cross-check, not a standalone correctness proof: the direct path is the
 reference, finite-difference-validated in test_gradients.py (the canonical FD suite), so a
 tight direct-vs-nfft gradient bound pins nfft gradient correctness. All tests use a 32x48
@@ -85,7 +85,7 @@ def chisq_setup(eht_array, make_asym_image):
     exercises the rectangular-image code paths, and the broken symmetry +
     edge flux surface axis-ordering bugs a centered Gaussian hides. A single
     DFT observation serves as ground truth; chi-squared is then evaluated with
-    different transform matrices (direct, fast, nfft) to test that the
+    different transform matrices (direct, nfft) to test that the
     transform approximations agree.
     """
     im = make_asym_image(32, 48)
