@@ -70,6 +70,9 @@ pip install "ehtim[jax]"   # JAX on CPU
 pip install "ehtim[gpu]"   # JAX with CUDA 12
 ```
 
+Use Python 3.12 or newer for JAX if you can: the newest jax and jax-finufft no longer support Python
+3.11, which stays on jax 0.10 and jax-finufft 1.3.
+
 To use `ttype='nfft'` on the GPU, you also need to install jax-finufft with CUDA support by hand,
 since the jax-finufft on PyPI runs only on the CPU. `tutorials/ehtim_tutorial_jax.ipynb` describes how.
 
