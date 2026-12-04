@@ -45,8 +45,8 @@ matters most for large images; EHT-sized images run almost as fast without them.
 You usually don't need to set the number of threads. ehtim picks it for FINUFFT (the
 default `nfft` transform) from the image size and the number of visibilities. If you run
 several imaging jobs at once, for example in a multiprocessing pool, set
-`OMP_NUM_THREADS` the same way to the number of cores each job should use, and ehtim
-will stay within it. To choose the count for one imager, pass `nfft_nthreads` to the
+`OMP_NUM_THREADS` to the number of cores each job should use, and ehtim will stay
+within it. To choose the count for one imager, pass `nfft_nthreads` to the
 `Imager`.
 
 ## Optional Dependencies
