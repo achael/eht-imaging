@@ -467,17 +467,24 @@ class Imager:
            Args:
                pol (str): which polarization to image
                grads (bool): whether or not to use image gradients
-               use_jax (bool): use the jax autodiff objective (GPU-capable) in place
-                   of the numpy analytic gradient; the objective is identical
-               jax_device: jax device for the objective when use_jax=True; None uses the
-                   jax default. e.g. jax.devices('gpu')[0] or jax.devices('cpu')[0]
+               use_jax (bool): for scipy optimizers and your own optimizer function,
+                   evaluate the objective and its gradient with jax, on the GPU if there
+                   is one, instead of with numpy on the CPU. The objective is the same
+                   either way. The GPU only pays off for large data sets; for one
+                   EHT-sized image numpy is faster, and for many images at once see
+                   ehtim.imaging.survey_gpu.run_survey_gpu. optax optimizers always use jax
+               jax_device (jax.Device): device for use_jax=True and for optax
+                   optimizers. None (default) uses jax's default device, the GPU if
+                   there is one; jax.devices('cpu')[0] runs on the CPU
 
-               optimizer: which minimizer to run. None (default) or 'lbfgs'/'scipy' uses
-                   scipy L-BFGS-B; an optax name ('optax-lbfgs', 'optax-lbfgs-bt', 'adam',
-                   ...) or an optax GradientTransformation runs on device; any other
-                   callable is called as
-                   optimizer(value_and_grad, x0, maxiter=, tol=, callback=) and must
-                   return a scipy OptimizeResult-like object with .x and .fun
+               optimizer (str or callable): which minimizer to run. None (default) or
+                   'lbfgs' is scipy L-BFGS-B; 'cg', 'newton-cg' and 'tnc' are the other
+                   scipy methods. These and your own optimizer function (see
+                   CallableBackend in ehtim.imaging.optimizers) run their loop on the
+                   CPU; use_jax=True moves only the objective to the GPU. The optax names
+                   ('optax-lbfgs', 'optax-lbfgs-bt', 'adam', 'adamw', 'sgd', 'rmsprop')
+                   run the whole loop with jax, on jax_device. Add your own names with
+                   ehtim.imaging.optimizers.register_optimizer
                shard (bool): split the data term across several GPUs. Requires an optax
                    optimizer; 'optax-lbfgs-bt' is recommended. See ehtim.imaging.sharding
                    for what each axis supports
