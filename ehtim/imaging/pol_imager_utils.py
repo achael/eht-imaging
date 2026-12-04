@@ -21,16 +21,8 @@ import warnings
 import matplotlib.pyplot as plt
 import numpy as np
 
-from ehtim.backends import array_namespace
-
-try:
-    from pynfft.nfft import NFFT
-    _HAS_NFFT = True
-except ImportError:
-    NFFT = None
-    _HAS_NFFT = False
-
 import ehtim.warnings as ehw
+from ehtim.backends import array_namespace
 from ehtim.const_def import (
     FFT_PAD_DEFAULT,
     GRIDDER_P_RAD_DEFAULT,

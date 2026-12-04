@@ -921,6 +921,19 @@ class TestConstructorSplit:
             np.testing.assert_array_equal(ct.gains[site]['rscale'], SPLIT_GAIN_R)
             np.testing.assert_array_equal(ct.dterms[site]['dr'], SPLIT_DR)
 
+    def test_constructor_positional_source_and_mjd(self, obs_direct):
+        """source, mjd and timetype can still be passed by position, as in 1.x."""
+        times = _span_times(obs_direct)
+        sites = _first_sites(obs_direct)
+        ct = eh.caltable.Caltable(
+            obs_direct.ra, obs_direct.dec, obs_direct.rf, obs_direct.bw,
+            _clean_caldict(sites, times), obs_direct.tarr,
+            obs_direct.source, obs_direct.mjd, 'UTC',
+        )
+        assert ct.source == obs_direct.source
+        assert ct.mjd == obs_direct.mjd
+        assert ct.timetype == 'UTC'
+
     def test_constructor_single_record_list_site(self, obs_direct):
         """A site handed over as a bare list of records is normalised, not rejected.
 
@@ -1510,6 +1523,30 @@ class TestPlottingWithDterms:
             axis = ct.plot_gains(_first_sites(obs_direct, 2), show=False)
             assert axis is not None
             assert len(axis.get_lines()) > 0
+        finally:
+            plt.close('all')
+            plt.switch_backend(original_backend)
+
+    def test_plot_gains_default_ranges_use_times_and_gains_separately(
+            self, obs_direct, constant_gain_caltable_factory):
+        """plot_gains takes its default axis ranges from the times and the gains separately."""
+        import matplotlib.pyplot as plt
+
+        ct = constant_gain_caltable_factory(CONST_REAL_GAIN)
+        sites = _first_sites(obs_direct, 2)
+        times = np.concatenate([ct.gains[s]['time'] for s in sites])
+        gains = np.concatenate([np.abs(ct.gains[s]['rscale']) for s in sites])
+
+        original_backend = plt.get_backend()
+        plt.switch_backend('Agg')
+        try:
+            axis = ct.plot_gains(sites, show=False)
+            tmin, tmax = times.min(), times.max()
+            gmin, gmax = gains.min(), gains.max()
+            assert axis.get_xlim() == pytest.approx(
+                (tmin - 0.2 * abs(tmin), tmax + 0.2 * abs(tmax)))
+            assert axis.get_ylim() == pytest.approx(
+                (gmin - 0.2 * abs(gmin), gmax + 0.2 * abs(gmax)))
         finally:
             plt.close('all')
             plt.switch_backend(original_backend)
