@@ -73,7 +73,7 @@ def imgsum(im_or_mov, obs, obs_uncal, outname, outdir='.', title='imgsum', comme
            debias (bool): debias visibility amplitudes before computing chisq or not
            cp_uv_min (bool): minimum uv-distance cutoff for including a baseline in closure phase
 
-           sysnoise (float): percent systematic noise added in quadrature
+           sysnoise (float): fractional systematic noise added to sigma in quadrature (0.01 for 1%)
            syscnoise (float): closure phase systematic noise in degrees added in quadrature
 
            snrcut (dict): a dictionary of snrcut values for each quantity
@@ -794,11 +794,11 @@ def imgsum_pol(im, obs, obs_uncal, outname,
            dtermplots (bool): plot the d-terms or not
            mplots (bool): plot the fractional polarizations or not
            pplots (bool): plot the P=RL polarization or not
-           mplots (bool): plot the Q data or not
-           pplots (bool): plot the U data or not
+           qplots (bool): plot the Q data or not
+           uplots (bool): plot the U data or not
 
            ebar (bool): include error bars or not
-           sysnoise (float): percent systematic noise added in quadrature
+           sysnoise (float): fractional systematic noise added to sigma in quadrature (0.01 for 1%)
 
        Returns:
 
