@@ -321,6 +321,27 @@ def test_plan_passes_its_thread_count_to_finufft(monkeypatch):
     assert seen == [1, 1, 3, 3]
 
 
+@pytest.mark.jax
+def test_jax_path_passes_the_plans_thread_count_to_jax_finufft(monkeypatch):
+    """The jax transform runs with the plan's thread count, chosen or explicit."""
+    jax_finufft = pytest.importorskip("jax_finufft")
+    import jax.numpy as jnp
+
+    seen = []
+    real_nufft2 = jax_finufft.nufft2
+
+    def spy(*args, **kwargs):
+        opts = kwargs.get("opts")
+        seen.append(None if opts is None else opts.nthreads)
+        return real_nufft2(*args, **kwargs)
+
+    monkeypatch.setattr(jax_finufft, "nufft2", spy)
+    for nthreads in (0, 3):
+        info = obsh.NFFTInfo(16, 16, 1e-10, ehc.PULSE_DEFAULT, 2, 2, _uv_points(8), nthreads=nthreads)
+        obsh.nufft2_backend(jnp.ones(16 * 16), info).block_until_ready()
+    assert seen == [1, 3]
+
+
 def test_nthreads_is_a_recognized_finufft_option(recwarn):
     """Building a plan with nthreads must not warn about an unknown option.
 
