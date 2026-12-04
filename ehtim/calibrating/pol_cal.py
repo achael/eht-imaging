@@ -58,7 +58,7 @@ def leakage_cal(obs, im=None, sites=[], leakage_tol=.1, pol_fit=['RL', 'LR'], dt
                               For this option, the passed image is not used.
            minimizer_method (str): Method for scipy.optimize.minimize (e.g., 'CG', 'BFGS')
            ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
-           fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+           fft_pad_factor (float): not used; kept for backward compatibility
 
            show_solution (bool): if True, display the solution as it is calculated
            obs_apply (Obsdata): apply the solution to another observation

@@ -79,7 +79,7 @@ def self_cal(obs, im, sites=[], pol='I', apply_singlepol=False, method="both",
            processes (int): number of cores to use in multiprocessing
 
            ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
-           fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+           fft_pad_factor (float): not used; kept for backward compatibility
 
            debias (bool): If True, debias the amplitudes
            apply_dterms (bool): if True, apply dterms (in obs.tarr) to clean data before calibrating

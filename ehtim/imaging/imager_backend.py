@@ -268,8 +268,8 @@ class FourierGridParams(NamedTuple):
     compute_data_tuples. finufft picks its own grid and kernel, so fft_pad_factor
     and fft_gridder_prad are kept for compatibility and do not change its result.
     """
-    fft_pad_factor: float    # zero-padding factor for the Fourier grid (typical: 2)
-    fft_gridder_prad: float  # gridding kernel half-support in pixels
+    fft_pad_factor: float    # not used; kept for backward compatibility
+    fft_gridder_prad: float  # not used; kept for backward compatibility
     nfft_eps: float          # requested NFFT relative accuracy (finufft eps)
     nfft_nthreads: int       # threads finufft may use per transform (0 = its own choice)
 

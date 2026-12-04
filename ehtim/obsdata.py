@@ -1145,8 +1145,8 @@ class Obsdata:
                 pol (str): polarization type ('I', 'Q', 'U', 'V', 'LL', 'RR', 'LR', or 'RL'
                 mask (arr): mask of same dimension as im.imvec
                 ttype (str): "nfft" or "direct"
-                fft_pad_factor (float): zero pad the image to (fft_pad_factor * image size) in FFT
-                p_rad (int): The pixel radius for the convolving function
+                fft_pad_factor (float): not used; kept for backward compatibility
+                p_rad (int): not used; kept for backward compatibility
 
                 systematic_noise (float): adds a fractional systematic noise tolerance to sigmas
                 snrcut (float): a  snr cutoff for including data in the chi^2 sum
@@ -1231,8 +1231,8 @@ class Obsdata:
                 mask (arr): mask of same dimension as im.imvec
                 ttype (str): "nfft" or "direct"
 
-                fft_pad_factor (float): zero pad the image to (fft_pad_factor * image size) in FFT
-                p_rad (int): The pixel radius for the convolving function
+                fft_pad_factor (float): not used; kept for backward compatibility
+                p_rad (int): not used; kept for backward compatibility
 
                 systematic_noise (float): adds a fractional systematic noise tolerance to sigmas
                 snrcut (float): a  snr cutoff for including data in the chi^2 sum

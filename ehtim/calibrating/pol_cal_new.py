@@ -66,7 +66,7 @@ def leakage_cal_new(obs, im, sites=[], leakage_tol=.1, rescale_leakage_tol=False
 
            minimizer_method (str): Method for scipy.optimize.minimize (e.g., 'CG', 'BFGS')
            ttype (str): "nfft" to use the NFFT or "direct" for the DTFT
-           fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+           fft_pad_factor (float): not used; kept for backward compatibility
 
            use_grad (bool): if True, use gradients in minimizer
 

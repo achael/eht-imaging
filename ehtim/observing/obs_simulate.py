@@ -188,7 +188,7 @@ def sample_vis(im_org, uv, sgrscat=False, polrep_obs='stokes',
            sgrscat (bool): if True, the visibilites are blurred by the Sgr A* scattering kernel
            polrep_obs (str): 'stokes' or 'circ' sets the data polarimetric representtion
            ttype (str): 'direct' or 'nfft'
-           fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+           fft_pad_factor (float): not used; kept for backward compatibility
            zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                   Otherwise return None
            verbose (bool): Boolean value controls output prints.

@@ -2620,7 +2620,7 @@ class Image:
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
 
                ttype (str):  "nfft" or "direct"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               fft_pad_factor (float): not used; kept for backward compatibility
                zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                       Otherwise return None
                verbose (bool): Boolean value controls output prints.
@@ -2646,7 +2646,7 @@ class Image:
                obs (Obsdata): the existing observation
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
                ttype (str):  "nfft" or "direct"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               fft_pad_factor (float): not used; kept for backward compatibility
                zero_empty_pol (bool): if True, returns zero vec if the polarization doesn't exist.
                                       Otherwise return None
                verbose (bool): Boolean value controls output prints.
@@ -2719,7 +2719,7 @@ class Image:
            Args:
                obs_in (Obsdata): the existing observation
                ttype (str):  "nfft" or "direct"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               fft_pad_factor (float): not used; kept for backward compatibility
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
                add_th_noise (bool): if True, baseline-dependent thermal noise is added
@@ -2878,7 +2878,7 @@ class Image:
                no_elevcut_space (bool): if True, do not apply elevation cut to orbiters
 
                ttype (str): "nfft" or "direct"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in the FFT
+               fft_pad_factor (float): not used; kept for backward compatibility
                fix_theta_GMST (bool): if True, stops earth rotation to sample fixed u,v
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
@@ -3002,7 +3002,7 @@ class Image:
 
                polrep_obs (str): 'stokes' or 'circ' sets the data polarimetric representation
                ttype (str): "nfft" or "direct"
-               fft_pad_factor (float): zero pad the image to fft_pad_factor * image size in FFT
+               fft_pad_factor (float): not used; kept for backward compatibility
                fix_theta_GMST (bool): if True, stops earth rotation to sample fixed u,v
 
                sgrscat (bool): if True, the visibilites will be blurred by the Sgr A*  kernel
