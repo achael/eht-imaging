@@ -151,9 +151,11 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
 
     Examples
     --------
-    Run a survey in float32, then go back to float64 for single-image imaging:
+    Given an Imager ``imgr`` that uses the 'tv' regularizer, run a survey in float32, then go
+    back to float64 for single-image imaging:
 
     >>> import jax
+    >>> from ehtim.imaging.survey_gpu import run_survey_gpu
     >>> jax.config.update('jax_enable_x64', False)
     >>> images, objval, grid, chisqs = run_survey_gpu(imgr, weight_grid={'tv': [1, 10, 100]})
     >>> jax.config.update('jax_enable_x64', True)
