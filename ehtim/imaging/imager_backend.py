@@ -1290,8 +1290,8 @@ def warn_about_pol_weighting(dat_term_keys, data_weighting):
     """Warn when data weighting settings reach, or are ignored by, the polarimetric terms.
 
     snrcut and systematic_noise apply to the polarimetric terms as they do to the Stokes-I
-    terms (m gets no systematic noise). That is new, so a nonzero setting gets a warning.
-    The polarimetric terms ignore uv weighting, so a setting such as weighting='uniform'
+    terms (m gets no systematic noise). That changed in ehtim 2.0, so a nonzero setting gets
+    a warning. The polarimetric terms ignore the weighting setting, so weighting='uniform'
     gets a warning too.
 
     Parameters
@@ -1300,6 +1300,14 @@ def warn_about_pol_weighting(dat_term_keys, data_weighting):
         Names of the active data terms.
     data_weighting : DataWeighting
         Weighting settings passed to the chisqdata functions.
+
+    Warns
+    -----
+    PolWeightingAppliedWarning
+        If a polarimetric term has a nonzero snrcut, or systematic_noise is nonzero and pvis
+        or vvis is used.
+    PolWeightingIgnoredWarning
+        If weighting is not 'natural'.
     """
     pol_terms = sorted(set(dat_term_keys) & set(DATATERMS_POL))
     if not pol_terms:
@@ -1315,9 +1323,10 @@ def warn_about_pol_weighting(dat_term_keys, data_weighting):
     if has_noise and set(pol_terms) - {"m"}:
         applied.append("systematic_noise")
     if applied:
-        note = "; m gets no systematic noise" if "systematic_noise" in applied and "m" in pol_terms else ""
+        note = " (m gets no systematic noise)" if "systematic_noise" in applied and "m" in pol_terms else ""
         warnings.warn(
-            f"applying {' and '.join(applied)} to the polarimetric data terms {pol_terms} is new{note}.",
+            f"ehtim 2.0 applies {' and '.join(applied)} to the polarimetric data terms {pol_terms} "
+            f"as it does to Stokes I{note}. Earlier versions did not.",
             ehw.PolWeightingAppliedWarning, stacklevel=2)
 
     if data_weighting.weighting != "natural":
@@ -1333,8 +1342,8 @@ def compute_data_tuples(obslist, prior, embed_mask, dat_term_keys, config,
 
     Dispatches to polutils.polchisqdata for polarimetric terms (in
     DATATERMS_POL) and imutils.chisqdata for standard terms (in DATATERMS). Warns when
-    snrcut or systematic_noise reaches the polarimetric terms, or uv weighting is ignored by
-    them.
+    snrcut or systematic_noise reaches the polarimetric terms, or they ignore the weighting
+    setting.
 
     Parameters
     ----------

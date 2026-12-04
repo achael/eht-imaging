@@ -73,7 +73,7 @@ def imgsum(im_or_mov, obs, obs_uncal, outname, outdir='.', title='imgsum', comme
            debias (bool): debias visibility amplitudes before computing chisq or not
            cp_uv_min (bool): minimum uv-distance cutoff for including a baseline in closure phase
 
-           sysnoise (float): fractional systematic noise added to sigma in quadrature (0.01 for 1%)
+           sysnoise (float): fractional systematic noise per site, added to sigma in quadrature (0.01 for 1%)
            syscnoise (float): closure phase systematic noise in degrees added in quadrature
 
            snrcut (dict): a dictionary of snrcut values for each quantity
@@ -798,7 +798,7 @@ def imgsum_pol(im, obs, obs_uncal, outname,
            uplots (bool): plot the U data or not
 
            ebar (bool): include error bars or not
-           sysnoise (float): fractional systematic noise added to sigma in quadrature (0.01 for 1%)
+           sysnoise (float): fractional systematic noise per site, added to sigma in quadrature (0.01 for 1%)
 
        Returns:
 

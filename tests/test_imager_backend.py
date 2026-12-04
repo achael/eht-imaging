@@ -530,7 +530,7 @@ def _assert_state_matches_imager(state, imgr):
 
 
 class TestPolWeightingWarning:
-    """compute_data_tuples warns when snrcut or systematic noise reach the pol terms, or uv weighting is ignored."""
+    """compute_data_tuples warns when snrcut or systematic noise reach the pol terms, or they ignore the weighting setting."""
 
     # Test every polarimetric term, not just pvis
     POL_CASES = [("pvis", "IP", ["log", "mcv"], {"hw": 1}),
@@ -551,10 +551,11 @@ class TestPolWeightingWarning:
     @pytest.mark.parametrize("term,pol,transform,reg", POL_CASES, ids=POL_IDS)
     def test_warns_when_snrcut_reaches_a_pol_term(self, gauss_im_pol, observe, term, pol,
                                                   transform, reg):
-        """A nonzero snrcut on any pol term warns that this is new and names the term."""
+        """A nonzero snrcut on any pol term warns that ehtim 2.0 applies it, and names the term."""
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingAppliedWarning,
-                          match=rf"^applying snrcut to the polarimetric data terms \['{term}'\] is new\.$"):
+                          match=rf"^ehtim 2\.0 applies snrcut to the polarimetric data terms \['{term}'\] "
+                                r"as it does to Stokes I\. Earlier versions did not\.$"):
             self._imager(obs, gauss_im_pol, term=term, pol=pol, transform=transform,
                          reg=reg, snrcut={term: 1.0}).init_imager()
 
@@ -562,17 +563,18 @@ class TestPolWeightingWarning:
                              ids=["pvis", "vvis"])
     def test_warns_when_systematic_noise_reaches_pvis_or_vvis(self, gauss_im_pol, observe, term,
                                                               pol, transform, reg):
-        """Systematic noise with pvis or vvis warns that this is new and names the term."""
+        """Systematic noise with pvis or vvis warns that ehtim 2.0 applies it, and names the term."""
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingAppliedWarning,
-                          match=rf"^applying systematic_noise to the polarimetric data terms \['{term}'\] is new\.$"):
+                          match=rf"^ehtim 2\.0 applies systematic_noise to the polarimetric data terms "
+                                rf"\['{term}'\] as it does to Stokes I\. Earlier versions did not\.$"):
             self._imager(obs, gauss_im_pol, term=term, pol=pol, transform=transform,
                          reg=reg, systematic_noise=0.1).init_imager()
 
     def test_the_warning_names_both_settings(self, gauss_im_pol, observe):
         """snrcut and systematic noise set together are both named."""
         obs = observe(gauss_im_pol, seed=42)
-        with pytest.warns(PolWeightingAppliedWarning, match="^applying snrcut and systematic_noise to"):
+        with pytest.warns(PolWeightingAppliedWarning, match=r"^ehtim 2\.0 applies snrcut and systematic_noise to"):
             self._imager(obs, gauss_im_pol, snrcut={"pvis": 1.0},
                          systematic_noise=0.1).init_imager()
 
@@ -580,20 +582,21 @@ class TestPolWeightingWarning:
         """With m and pvis together, the systematic noise warning says m gets none."""
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingAppliedWarning,
-                          match=r"\['m', 'pvis'\] is new; m gets no systematic noise\.$"):
+                          match=r"\['m', 'pvis'\] as it does to Stokes I \(m gets no systematic noise\)\. "
+                                r"Earlier versions did not\.$"):
             self._imager(obs, gauss_im_pol, data_term={"amp": 1, "pvis": 1, "m": 1},
                          systematic_noise=0.1).init_imager()
 
     def test_systematic_noise_with_only_m_does_not_warn(self, gauss_im_pol, observe, recwarn):
-        """m gets no systematic noise, so with m as the only pol term nothing new happens and nothing warns."""
+        """With m as the only pol term, systematic noise reaches no pol term, so nothing warns."""
         obs = observe(gauss_im_pol, seed=42)
         self._imager(obs, gauss_im_pol, term="m", systematic_noise=0.1).init_imager()
         assert not [w for w in recwarn if issubclass(w.category, self.BOTH)]
 
     @pytest.mark.parametrize("term,pol,transform,reg", POL_CASES, ids=POL_IDS)
-    def test_warns_that_pol_terms_ignore_uv_weighting(self, gauss_im_pol, observe, term, pol,
-                                                      transform, reg):
-        """Every pol term still ignores uv weighting, and the warning names the term and the setting."""
+    def test_warns_that_pol_terms_ignore_weighting(self, gauss_im_pol, observe, term, pol,
+                                                   transform, reg):
+        """Every pol term still ignores the weighting setting, and the warning names the term and the setting."""
         obs = observe(gauss_im_pol, seed=42)
         with pytest.warns(PolWeightingIgnoredWarning,
                           match=rf"\['{term}'\] ignore weighting='uniform';"):
@@ -3308,8 +3311,8 @@ class TestPolChisqdataKwargs:
     """Pol chisqdata leaves accept the standard-chisqdata kwargs and ignore the ones they do not use.
 
     The unified compute_chisqdata_term dispatcher passes every term the same kwargs. The pol
-    leaves use snrcut and systematic_noise (tested in TestPolChisqdataSnrcut) and ignore pol,
-    debias, weighting, maxset, systematic_cphase_noise and cp_uv_min.
+    leaves use snrcut and, except for m, systematic_noise (tested in TestPolChisqdataSnrcut), and
+    ignore pol, debias, weighting, maxset, systematic_cphase_noise and cp_uv_min.
     """
 
     @staticmethod

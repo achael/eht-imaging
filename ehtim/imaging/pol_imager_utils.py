@@ -1346,9 +1346,11 @@ def _unpack_pol_rows(Obsdata, fields, conj, snrcut, systematic_noise):
     conj : bool
         If True, also include the conjugate baselines.
     snrcut : float
-        Rows whose amplitude over sigma is below this are dropped.
+        Rows whose amplitude over sigma (before the systematic noise) is below this are dropped.
     systematic_noise : float or dict
-        Fractional systematic noise added to sigma in quadrature, or a per-site dict.
+        Fraction of the amplitude each site adds to sigma in quadrature. A float applies to
+        every site, so a baseline gets sqrt(2) times it. A dict sets it per site (0 for sites
+        not listed), and a negative value drops that site's rows.
 
     Returns
     -------
@@ -1369,8 +1371,9 @@ def _unpack_pol_rows(Obsdata, fields, conj, snrcut, systematic_noise):
     data_arr = rename_fields(data_arr, dict(zip(fields, ('vis', 'amp', 'sigma'))))
     (uv, data, _, sigma) = apply_systematic_noise_snrcut(data_arr, systematic_noise, snrcut, 'I')
     if len(data) == 0:
-        raise ValueError(f"{fields[0]}: no data points left after the SNR cut, which also drops "
-                         f"missing data; lower snrcut or remove {fields[0]!r} from the data terms")
+        raise ValueError(f"{fields[0]}: no data points left after dropping missing data, rows below "
+                         f"snrcut and sites with negative systematic_noise; lower snrcut or remove "
+                         f"{fields[0]!r} from the data terms")
     return (uv, data, sigma)
 
 def chisqdata_pvis(Obsdata, Prior, mask, **kwargs):

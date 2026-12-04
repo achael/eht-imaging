@@ -72,7 +72,7 @@ class ShardedLineSearchWarning(UserWarning):
 
 
 class PolWeightingIgnoredWarning(UserWarning):
-    """Emitted when uv weighting is set but the polarimetric terms ignore it.
+    """Emitted by the Imager when weighting is not 'natural', which the polarimetric terms ignore.
 
     The polarimetric data terms (pvis, m, vvis) do not use the weighting setting, such as
     weighting='uniform', so it only affects the Stokes-I terms. Suppressible:
@@ -84,11 +84,11 @@ class PolWeightingIgnoredWarning(UserWarning):
 
 
 class PolWeightingAppliedWarning(UserWarning):
-    """Emitted when snrcut or systematic noise is applied to the polarimetric data terms.
+    """Emitted by the Imager when a nonzero snrcut or systematic_noise reaches the polarimetric terms.
 
     The polarimetric data terms (pvis, m, vvis) use snrcut and systematic_noise as the
-    Stokes-I terms do, except that m gets no systematic noise. Applying them to polarimetric
-    data is new, so this warning says when it happens. Suppressible:
+    Stokes-I terms do, except that m gets no systematic noise. ehtim 2.0 is the first version
+    to apply them to polarimetric data, so the Imager says when it happens. Suppressible:
 
         warnings.filterwarnings(
             'ignore', category=ehtim.warnings.PolWeightingAppliedWarning
