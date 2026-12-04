@@ -77,8 +77,9 @@ class Caltable:
 
     """
 
-    def __init__(self, ra, dec, rf, bw, datadict, tarr, dtermdict=None,
-                 source=ehc.SOURCE_DEFAULT, mjd=ehc.MJD_DEFAULT, timetype='UTC'):
+    def __init__(self, ra, dec, rf, bw, datadict, tarr,
+                 source=ehc.SOURCE_DEFAULT, mjd=ehc.MJD_DEFAULT, timetype='UTC',
+                 dtermdict=None):
         """A Calibration Table.
 
            Args:
@@ -91,13 +92,14 @@ class Caltable:
                datadict (dict):  keys are sites in tarr, entries are gain tables of
                                  type DTCAL. Legacy tables are upgraded automatically.
                tarr (numpy.recarray): The array of telescope data with datatype DTARR
-               dtermdict (dict): keys are sites in tarr, entries are D-term tables of
-                                 type DTDTERM, on their own time grid. When given, it
-                                 replaces anything split out of ``datadict``.
 
                source (str): The source name
                mjd (int): The integer MJD of the observation
                timetype (str): How to interpret tstart and tstop; either 'GMST' or 'UTC'
+               dtermdict (dict): keys are sites in tarr, entries are D-term tables of
+                                 type DTDTERM, on their own time grid. If None (default),
+                                 the table has no D-terms of its own and falls back to
+                                 the fixed D-terms in tarr.
 
            Returns:
                (Caltable): an Caltable object
@@ -309,7 +311,7 @@ class Caltable:
             markersize = markersize * np.ones(len(sites))
 
         # plot gain on each site
-        tmins = tmaxes = gmins = gmaxes = []
+        tmins, tmaxes, gmins, gmaxes = [], [], [], []
         for s in range(len(sites)):
             site = sites[s]
             times = self.gains[site]['time']
