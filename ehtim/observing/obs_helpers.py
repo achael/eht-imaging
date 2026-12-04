@@ -1550,6 +1550,31 @@ class NFFTInfo:
         self.pulsefac = pulses * phases
 
 
+def jax_nfft_eps(nfft_info, dtype):
+    """Return the eps to pass to jax_finufft for a transform in the given precision.
+
+    In single precision finufft can't be more accurate than about float32's machine epsilon
+    times half the number of pixels along the image's longer side, and may raise an error if
+    asked to be. So for complex64 this returns at least twice that; for complex128 it returns
+    nfft_info.eps.
+
+    Parameters
+    ----------
+    nfft_info : NFFTInfo
+        The term's NFFT information; its eps, xdim and ydim are used.
+    dtype : dtype
+        The transform's complex dtype, complex64 or complex128.
+
+    Returns
+    -------
+    float
+        The eps to use.
+    """
+    if np.dtype(dtype) == np.complex64:
+        return max(nfft_info.eps, float(np.finfo(np.float32).eps) * max(nfft_info.xdim, nfft_info.ydim))
+    return nfft_info.eps
+
+
 def nufft2_backend(imvec, nfft_info):
     """Type-2 NUFFT: uniform image -> nonuniform visibility samples.
 
@@ -1580,7 +1605,7 @@ def nufft2_backend(imvec, nfft_info):
         if not hasattr(ops.batching, "not_mapped"):
             ops.batching.not_mapped = None
         uvf = nfft_info.uv_finufft
-        return nufft2(f_hat, uvf[:, 0], uvf[:, 1], iflag=-1, eps=nfft_info.eps)
+        return nufft2(f_hat, uvf[:, 0], uvf[:, 1], iflag=-1, eps=jax_nfft_eps(nfft_info, f_hat.dtype))
 
 
 class SamplerInfo:

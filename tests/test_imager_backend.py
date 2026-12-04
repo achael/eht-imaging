@@ -3995,6 +3995,38 @@ class TestDirectMatrixSizeWarning:
 
 
 @pytest.mark.jax
+def test_warm_up_uses_the_single_precision_eps(monkeypatch):
+    """With jax's 64-bit mode off, the warm-up runs at the raised eps the complex64 transforms use."""
+    jax = pytest.importorskip("jax")
+    jax_finufft = pytest.importorskip("jax_finufft")
+    from ehtim.imaging.imager_backend import _warm_up_nfft
+    from ehtim.observing.obs_helpers import NFFTInfo, jax_nfft_eps
+
+    eps_seen = set()
+
+    def record(*args, eps, **kwargs):
+        eps_seen.add(eps)
+        return jax.numpy.zeros(1)
+
+    # The warm-up only runs on jax-finufft 1.3, and 1.4 refuses its upsampling at these eps,
+    # so fake the version and stub the transforms.
+    monkeypatch.setattr(jax_finufft, "__version__", "1.3.1")
+    monkeypatch.setattr(jax_finufft, "nufft1", record)
+    monkeypatch.setattr(jax_finufft, "nufft2", record)
+    uv = np.random.default_rng(0).uniform(-2e9, 2e9, size=(6, 2))
+    info = NFFTInfo(64, 64, 1e-10, ehc.PULSE_DEFAULT, 2, 2, uv, eps=1e-6)
+    ones = np.ones(6)
+    x64 = jax.config.read("jax_enable_x64")
+    jax.config.update("jax_enable_x64", False)
+    try:
+        _warm_up_nfft({"vis": (ones, ones, info)}, jax.device_put)
+    finally:
+        jax.config.update("jax_enable_x64", x64)
+    assert jax_nfft_eps(info, np.complex64) > info.eps
+    assert eps_seen == {jax_nfft_eps(info, np.complex64)}
+
+
+@pytest.mark.jax
 def test_place_jax_arrays_warms_up_each_nfft_eps(monkeypatch):
     """Each nfft eps is warmed at both upsampling factors and types on the device; direct is not."""
     jax = pytest.importorskip("jax")

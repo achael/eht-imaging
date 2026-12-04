@@ -173,7 +173,8 @@ def test_survey_float32_x0_in_64bit_mode(ttype, obs_direct, obs_nfft, gauss_im, 
     from_32 = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x32)[0]
     from_64 = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x32.astype(np.float64))[0]
     assert from_32.dtype == np.float64
-    np.testing.assert_array_equal(from_32, from_64)
+    # jax-finufft 1.4's adjoint can change the last bits between runs; float32 would be off by ~1e-7
+    np.testing.assert_allclose(from_32, from_64, rtol=1e-10, atol=1e-12 * np.abs(from_64).max())
 
 
 def test_survey_prior_fwhm_outer_axis(obs_direct, gauss_im, gauss_prior):

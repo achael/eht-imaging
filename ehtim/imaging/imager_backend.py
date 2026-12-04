@@ -2120,7 +2120,7 @@ def _place_jax_arrays(data_tuples, priorvec, initvec, device=None):
 
 
 def _warm_up_nfft(data_tuples, put):
-    """Run tiny eager jax_finufft transforms at each eps the nfft data terms use.
+    """Run tiny eager jax_finufft transforms at each eps the nfft data terms will use.
 
     Parameters
     ----------
@@ -2129,12 +2129,16 @@ def _warm_up_nfft(data_tuples, put):
     put : callable
         Places a host array on the objective's device, as made by _place_jax_arrays.
     """
+    import jax
+
+    # the transforms run in complex64 when jax's 64-bit mode is off, which can raise their eps
+    dtype = np.complex128 if jax.config.read("jax_enable_x64") else np.complex64
     eps_set = set()
     for val in data_tuples.values():
         for entry in val:
             for info in (entry if isinstance(entry, (list, tuple)) else [entry]):
                 if isinstance(info, obsh.NFFTInfo):
-                    eps_set.add(info.eps)
+                    eps_set.add(obsh.jax_nfft_eps(info, dtype))
     if not eps_set:
         return
     from jax_finufft import nufft1, nufft2

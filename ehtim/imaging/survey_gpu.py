@@ -112,7 +112,10 @@ def run_survey_gpu(imgr, *, weight_grid=None, regparam_grid=None, prior_fwhm=Non
     exception), so on them a float32 survey can be many times faster. At grid points where the
     optimizer has converged, float32 and float64 give about the same image; at points that
     haven't converged, the images can differ. On recent NVIDIA GPUs, jax normally does float32
-    matrix products in a faster but less accurate mode (TF32); the survey turns that off.
+    matrix products in a faster but less accurate mode (TF32); the survey turns that off. In
+    float32, ``ttype='nfft'`` uses an eps of at least float32's machine epsilon (about 1.2e-7)
+    times the number of pixels along the image's longer side, since single precision can't do
+    much better.
 
     Parameters
     ----------
