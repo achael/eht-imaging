@@ -56,7 +56,7 @@ class TestImagerRunStateDataclass:
             "out", "obslist", "init", "prior", "reg_term", "dat_term",
             "maxit", "stop", "pol", "flux", "pflux", "vflux", "clipfloor",
             "snrcut", "debias", "systematic_noise", "systematic_cphase_noise",
-            "transform", "weighting", "maxset", "cp_uv_min",
+            "transform", "ttype", "fourier_grid", "weighting", "maxset", "cp_uv_min",
             "reffreq", "mf", "mf_order", "mf_order_pol", "mf_rm", "mf_cm",
         }
         assert fields == expected
@@ -146,6 +146,12 @@ class TestBeforeAnyRun:
 
     def test_transform_last_no_runs(self, imager, capsys):
         self._check_prints_no_runs_and_returns_none(Imager.transform_last, imager, capsys)
+
+    def test_ttype_last_no_runs(self, imager, capsys):
+        self._check_prints_no_runs_and_returns_none(Imager.ttype_last, imager, capsys)
+
+    def test_fourier_grid_last_no_runs(self, imager, capsys):
+        self._check_prints_no_runs_and_returns_none(Imager.fourier_grid_last, imager, capsys)
 
     def test_mf_last_no_runs(self, imager, capsys):
         self._check_prints_no_runs_and_returns_none(Imager.mf_last, imager, capsys)
@@ -393,3 +399,197 @@ class TestObsLastVsObslistLast:
         obs = imager_run.obs_last()
         assert hasattr(obs, "data")
         assert len(obs.data) > 0
+
+
+# ---------------------------------------------------------------------------
+# Data-product staleness
+# ---------------------------------------------------------------------------
+# Changing a setting that feeds the data products must trigger a rebuild.
+
+
+# The test source is bright (lowest amplitude SNR about 286), so the cut must be high to
+# drop any points
+SNRCUT = 500.0
+
+
+def _staleness_imager(**kwargs):
+    """Return a small single-term imager for the staleness tests."""
+    defaults = dict(data_term={"amp": 1}, reg_term={"simple": 1}, maxit=2)
+    defaults.update(kwargs)
+    return _make_test_imager(**defaults)
+
+
+def _n_amp(imgr):
+    # Same order as make_image
+    imgr.check_params()
+    imgr.init_imager()
+    return int(np.asarray(imgr._data_tuples["amp"][0]).size)
+
+
+class TestSettingsAppliedAfterConstruction:
+    """Assigning an attribute must have the same effect as passing the kwarg."""
+
+    def test_snrcut_and_debias_match_the_constructor(self):
+        via_kwargs = _staleness_imager(debias=True, snrcut={"amp": SNRCUT})
+        via_attrs = _staleness_imager()
+        via_attrs.debias_next = True
+        via_attrs.snrcut_next = {**via_attrs.snrcut_next, "amp": SNRCUT}
+        assert _n_amp(via_attrs) == _n_amp(via_kwargs)
+
+    def test_an_snrcut_edited_in_place_is_noticed(self):
+        # An in-place edit to snrcut must trigger a rebuild
+        imgr = _staleness_imager()
+        before = _n_amp(imgr)
+        imgr.make_image(show_updates=False)
+        imgr.snrcut_next["amp"] = SNRCUT
+        imgr.check_params()
+        assert imgr._change_imgr_params
+        assert _n_amp(imgr) < before
+
+    @staticmethod
+    def _per_site_noise(imgr):
+        # Use real site names so the per-site noise applies
+        return {s: 0.1 for s in sorted(set(np.unique(imgr.obslist_next[0].data["t1"])))}
+
+    @pytest.mark.parametrize("edit", [
+        lambda g: g.snrcut_next.__setitem__("amp", SNRCUT),
+        lambda g: setattr(g, "systematic_noise_next",
+                          TestSettingsAppliedAfterConstruction._per_site_noise(g)),
+    ], ids=["snrcut-in-place", "per-site-systematic-noise"])
+    def test_edits_before_the_first_run_are_noticed(self, edit):
+        # Edits made before the first make_image must also trigger a rebuild
+        imgr = _staleness_imager()
+        imgr.init_imager()
+        before = float(np.asarray(imgr._data_tuples["amp"][1]).sum())
+        edit(imgr)
+        imgr.check_params()
+        assert imgr._change_imgr_params
+        imgr.init_imager()
+        # Both edits change the sigmas: snrcut drops points, systematic noise inflates them
+        assert float(np.asarray(imgr._data_tuples["amp"][1]).sum()) != before
+
+    @pytest.mark.parametrize("attr,value,message", [
+        ("clipfloor_next", 0.02, "changed clipfloor!"),
+        ("maxset_next", True, "changed closure maximal set!"),
+        ("weighting_next", "uniform", "changed data weighting!"),
+        ("systematic_noise_next", 0.05, "changed systematic noise!"),
+    ])
+    def test_settings_that_feed_the_data_tuples_are_noticed(self, capsys, attr, value,
+                                                             message):
+        imgr = _staleness_imager()
+        imgr.make_image(show_updates=False)
+        capsys.readouterr()
+        setattr(imgr, attr, value)
+        imgr.check_params()
+        assert imgr._change_imgr_params, f"{attr} left the data products stale"
+        assert message in capsys.readouterr().out
+
+    def test_an_observation_edited_in_place_is_noticed(self, capsys):
+        # The history can't see this edit, so the general message reports it
+        imgr = _staleness_imager()
+        imgr.make_image(show_updates=False)
+        capsys.readouterr()
+        imgr.obslist_next[0].data["sigma"] *= 2
+        imgr.check_params()
+        assert imgr._change_imgr_params
+        assert "changed imager settings or data since the last run!" in capsys.readouterr().out
+
+    def test_a_fourier_transform_type_change_is_noticed(self, capsys):
+        # ttype selects the Fourier operator, so changing it needs a rebuild
+        imgr = _staleness_imager()
+        imgr.make_image(show_updates=False)
+        capsys.readouterr()
+        imgr._config = imgr._config._replace(ttype="nfft")
+        imgr.check_params()
+        assert imgr._change_imgr_params
+        assert "changed Fourier transform type!" in capsys.readouterr().out
+
+    def test_a_fourier_grid_change_is_noticed(self, capsys):
+        imgr = _staleness_imager(ttype="nfft")
+        imgr.make_image(show_updates=False)
+        capsys.readouterr()
+        imgr._nfft_eps = imgr._nfft_eps / 10
+        imgr.check_params()
+        assert imgr._change_imgr_params
+        assert "changed Fourier grid settings!" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("edit,kwargs", [
+        (lambda g: g.dat_term_next.__setitem__("cphase", 1),
+         {"data_term": {"amp": 1, "cphase": 1}}),
+        (lambda g: g.dat_term_next.__setitem__("amp", 5), {"data_term": {"amp": 5}}),
+        (lambda g: g.reg_term_next.__setitem__("tv", 1), {"reg_term": {"simple": 1, "tv": 1}}),
+        (lambda g: g.reg_term_next.__setitem__("simple", 5), {"reg_term": {"simple": 5}}),
+    ], ids=["add-data-term", "data-term-weight", "add-regularizer", "regularizer-weight"])
+    def test_term_edits_before_the_first_run_match_a_fresh_imager(self, edit, kwargs):
+        # Edit the term dicts in place after construction, then set up as make_image does
+        imgr = _staleness_imager()
+        edit(imgr)
+        imgr.check_params()
+        imgr.init_imager()
+        fresh = _staleness_imager(**kwargs)
+        assert set(imgr._data_tuples) == set(fresh._data_tuples)
+        assert imgr.objfunc(imgr._init_vec) == pytest.approx(
+            fresh.objfunc(fresh._init_vec), rel=1e-12)
+
+
+class TestNothingIsRecomputedWithoutCause:
+    """Settings that do not affect the data products must not trigger a rebuild."""
+
+    def test_repeated_checks_leave_the_products_alone(self):
+        imgr = _staleness_imager()
+        imgr.make_image(show_updates=False)
+        for _ in range(3):
+            imgr.check_params()
+            assert not imgr._change_imgr_params
+
+    def test_the_data_tuples_are_not_rebuilt_between_identical_runs(self):
+        imgr = _staleness_imager()
+        imgr.make_image(show_updates=False)
+        before = imgr._data_tuples["amp"][0]
+        imgr.make_image(show_updates=False)
+        assert imgr._data_tuples["amp"][0] is before
+
+    def test_a_polarimetric_run_does_not_rebuild_every_call(self):
+        # make_image copies prior_next on every polarimetric call, which alone must not
+        # trigger a rebuild
+        imgr = _staleness_imager(data_term={"pvis": 1}, reg_term={"hw": 1}, pol="P",
+                                 transform=["log", "mcv"])
+        imgr.make_image(show_updates=False)
+        before = imgr._data_tuples["pvis"][0]
+        imgr.make_image(show_updates=False)
+        assert imgr._data_tuples["pvis"][0] is before
+
+    def test_a_regularizer_weight_change_does_not_rebuild_the_data(self):
+        # Regularizers do not affect the data products
+        imgr = _staleness_imager()
+        imgr.make_image(show_updates=False)
+        before = imgr._data_tuples["amp"][0]
+        imgr.reg_term_next = {"simple": 5}
+        imgr.check_params()
+        imgr.init_imager()
+        assert imgr._data_tuples["amp"][0] is before
+
+
+class TestMultifrequencyFlag:
+    def test_a_constructor_set_mf_survives_make_image(self):
+        # make_image must keep the mf setting from the constructor
+        im = eh.image.make_empty(32, 200 * eh.RADPERUAS, 17.761, -29.0, rf=230e9)
+        im.imvec = np.zeros(32 * 32)
+        im.imvec[32 * 16 + 16] = 1.0
+        im = im.add_const_mf(1.0, 0)
+        array = eh.array.load_txt(ARRAY_PATH)
+        obslist = [im.get_image_mf(nu).observe(array, 300, 10, 0.1, 12.0, 4e9,
+                                               add_th_noise=False, ampcal=True,
+                                               phasecal=True, ttype="direct", seed=42)
+                   for nu in (220e9, 240e9)]
+        imgr = Imager(obslist, im, prior_im=im, data_term={"vis": 1},
+                      reg_term={"simple": 1}, ttype="direct", maxit=2,
+                      mf=True, mf_order=1)
+        assert imgr._config.mf
+        imgr.make_image(show_updates=False)
+        assert imgr._config.mf
+
+    def test_make_image_can_still_turn_mf_off(self):
+        imgr = _staleness_imager()
+        imgr.make_image(mf=False, show_updates=False)
+        assert not imgr._config.mf

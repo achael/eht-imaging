@@ -9,9 +9,12 @@ function with the same signature as the single-device one, so the optax loop in
 There are two ways to divide the work:
 
 - `shard_axis="baseline"` gives each GPU a slice of the visibilities. This is the general
-  case and works for any dataset.
-- `shard_axis="frequency"` gives each GPU a few frequency channels. Only useful for
-  multifrequency data, and you need at least as many channels as GPUs.
+  case: any data term and transform the jax backend supports (so not `fast`, `logamp` or
+  the `_diag` closures).
+- `shard_axis="frequency"` gives each GPU a few frequency channels. It needs
+  multifrequency data (`n_obs > 1`), dense vis/amp terms only (closure terms and nfft are
+  rejected), and the same number of visibilities in every channel. With fewer channels
+  than GPUs, the padding leaves some GPUs idle.
 
 Padding. jax insists that the split axis divide evenly across the GPUs, and real datasets
 rarely oblige, so each data term is padded up to a multiple of the device count. The padded
@@ -20,13 +23,18 @@ chi^2, and the operator is set to one rather than zero, so the padded sample sta
 (a zero would put us at log(0) or angle(0) in the closure terms). Padding still inflates
 the 1/len(data) normalization, so each chi^2 is scaled back by pad_len/true_len. With that
 in place the sharded objective agrees with the single-device one to the last bit, for the
-linear terms (vis, amp) and the closure terms alike.
+linear terms (vis, amp) and, on the baseline axis, the closure terms.
 
 Fourier transforms. The `direct` transform simply shards its dense matrix and adds up the
 pieces with shard_map and pmean. The `nfft` transform needs more care: jax_finufft's nufft2
 has an incorrect transpose rule under shard_map, so we cannot differentiate through it as
 it stands. Instead its grid->samples step is wrapped in a custom_vjp whose backward pass is
 an explicit forward nufft1 (see `_make_sharded_nufft2`).
+
+Known problem on the nfft path: creating cuFFT plans can hang inside the CUDA driver on some
+GPUs (seen on Blackwell), and every sharded nfft call creates plans. Fewer objective
+evaluations mean fewer chances to hang, so `Imager.make_image` recommends
+`optimizer='optax-lbfgs-bt'` for sharded nfft runs.
 
 jax and the sharding machinery are imported lazily, so `import ehtim` still works for
 people who do not have jax installed.
@@ -80,12 +88,88 @@ def build_mesh(devices=None, axis="shard"):
     return jax.sharding.Mesh(np.asarray(devices), (axis,))
 
 
-def _pad_rows(arr, pad, fill=0.0):
-    """Pad `pad` rows of `fill` onto axis 0 (no-op when pad == 0)."""
-    if pad == 0:
-        return arr
-    width = [(0, pad)] + [(0, 0)] * (arr.ndim - 1)
-    return np.pad(np.asarray(arr), width, constant_values=fill)
+def _sharded_padded(row_of, n_total, n_real, tail, dtype, sharding, fill):
+    """Build an array of shape (n_total, *tail) that is split across the GPUs by its first axis.
+
+    Row i is ``row_of(i)`` for i < n_real, and the rows after that are padding set to
+    `fill`. Each GPU's piece is built on its own and sent straight to that GPU, so no GPU
+    ever holds the whole array. Both sharding modes use this: baseline sharding for the rows
+    of every data term (data, sigma and the transform arrays, closure terms included), and
+    frequency sharding through `stack_channels_on_device`.
+
+    Parameters
+    ----------
+    row_of : callable
+        ``row_of(i)`` returns row i, an array of shape `tail`.
+    n_total : int
+        Number of rows in the result, padding included. Must divide evenly across the GPUs.
+    n_real : int
+        Number of real rows. Rows n_real to n_total - 1 are padding.
+    tail : tuple of int
+        Shape of one row: () for data or sigma, (Npix,) for a row of a Fourier matrix.
+    dtype : numpy.dtype
+        Dtype of the result.
+    sharding : jax.sharding.Sharding
+        How the result is split across the GPUs.
+    fill : scalar
+        Value of the padding rows.
+
+    Returns
+    -------
+    jax.Array
+        Array of shape (n_total, *tail), with each GPU holding its own block of rows.
+    """
+    import jax
+
+    # index is the tuple of slices that picks out one GPU's piece of the full array
+    def shard(index):
+        rows = range(*index[0].indices(n_total))
+        out = np.full((len(rows),) + tuple(tail), fill, dtype=dtype)
+        for j, i in enumerate(rows):
+            if i < n_real:
+                out[j] = row_of(i)
+        return out[(slice(None),) + tuple(index[1:])]
+
+    return jax.make_array_from_callback((n_total,) + tuple(tail), sharding, shard)
+
+
+def stack_channels_on_device(per_channel, nf_pad, sharding, fill):
+    """Stack per-channel arrays into one array that is split across the GPUs by channel.
+
+    Frequency sharding calls this three times for each data term: for the data values, the
+    sigmas and the Fourier matrices. Only data terms with a single Fourier matrix, such as
+    vis and amp, can be frequency sharded for now; closure and nfft terms raise before they
+    get here. Channels past ``len(per_channel)`` are padding set to `fill`, and the caller's
+    channel mask drops them from the objective.
+
+    Parameters
+    ----------
+    per_channel : sequence of np.ndarray
+        One array per real channel, all the same shape: (Nvis,) for data or sigma,
+        (Nvis, Npix) for a Fourier matrix.
+    nf_pad : int
+        Number of channels in the result, padding included. A multiple of the GPU count and
+        at least ``len(per_channel)``.
+    sharding : jax.sharding.Sharding
+        How the result is split across the GPUs, channel axis first.
+    fill : scalar
+        Value for the padding channels: 0 for data and matrices, 1 for sigma, since a zero
+        sigma makes the objective NaN before the mask removes those channels.
+
+    Returns
+    -------
+    jax.Array
+        Array of shape (nf_pad, *per_channel[0].shape), with each GPU holding its own
+        channels.
+    """
+    n_real = len(per_channel)
+    if nf_pad < n_real:
+        raise ValueError(
+            f"nf_pad={nf_pad} is smaller than the {n_real} channels given; "
+            "padding cannot drop channels")
+    first = np.asarray(per_channel[0])
+    return _sharded_padded(lambda i: per_channel[i], nf_pad, n_real,
+                           first.shape, first.dtype, sharding, fill)
 
 
 class _NFFTView:
@@ -186,9 +270,12 @@ def make_sharded_value_and_grad(initvec, config, which_solve, data_tuples,
         rows2d = NamedSharding(mesh, P(axis, None))  # (N, Npix) Fourier matrix
 
         def shard_rows(a, sharding, fill=0.0):
-            true_n = np.asarray(a).shape[0]
+            arr = np.asarray(a)
+            true_n = arr.shape[0]
             pad = (-true_n) % k
-            return jax.device_put(jnp.asarray(_pad_rows(a, pad, fill)), sharding), true_n, pad
+            out = _sharded_padded(lambda i: arr[i], true_n + pad, true_n,
+                                  arr.shape[1:], arr.dtype, sharding, fill)
+            return out, true_n, pad
 
         # Pad each data term out to a multiple of the device count, then split it by row.
         # Sigma is padded with infinity so the extra rows add nothing to chi^2, and the
@@ -307,17 +394,10 @@ def make_sharded_value_and_grad(initvec, config, which_solve, data_tuples,
             nvis = np.asarray(per[0][0]).shape[0]
             if any(np.asarray(d).shape[0] != nvis for d, _, _ in per):
                 raise NotImplementedError("frequency sharding assumes equal Nvis per channel")
-            npix = np.asarray(A0).shape[1]
-            data_st = np.zeros((nf_pad, nvis), dtype=np.asarray(per[0][0]).dtype)
-            sigma_st = np.ones((nf_pad, nvis), dtype=np.asarray(per[0][1]).dtype)
-            A_st = np.zeros((nf_pad, nvis, npix), dtype=np.asarray(A0).dtype)
-            for i, (d, s, A) in enumerate(per):
-                data_st[i] = np.asarray(d)
-                sigma_st[i] = np.asarray(s)
-                A_st[i] = np.asarray(A)
-            stacks[dname] = (jax.device_put(jnp.asarray(data_st), ch2d),
-                             jax.device_put(jnp.asarray(sigma_st), ch2d),
-                             jax.device_put(jnp.asarray(A_st), ch3d))
+            stacks[dname] = (
+                stack_channels_on_device([d for d, _, _ in per], nf_pad, ch2d, fill=0),
+                stack_channels_on_device([s for _, s, _ in per], nf_pad, ch2d, fill=1),
+                stack_channels_on_device([A for _, _, A in per], nf_pad, ch3d, fill=0))
         aux = {"init": init_d, "prior": prior_d, "stacks": stacks,
                "valid": jax.device_put(jnp.asarray(valid), ch),
                "logfreq": jax.device_put(jnp.asarray(logfreq), ch)}
