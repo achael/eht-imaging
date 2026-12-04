@@ -54,6 +54,11 @@ def check_ttype(ttype):
     ----------
     ttype : str
         Fourier transform type.
+
+    Raises
+    ------
+    ValueError
+        If ttype is not 'direct' or 'nfft'.
     """
     if ttype == 'fast':
         raise ValueError("ttype='fast' was removed in ehtim 2.0; use ttype='nfft' "
