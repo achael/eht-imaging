@@ -62,8 +62,8 @@ The imager can also use JAX, on the CPU or on NVIDIA GPUs. Call `eh.set_backend(
 turns on the 64-bit floats the imager needs, then pass `use_jax=True`, or an optax optimizer such as
 `optimizer='optax-lbfgs'`, to `make_image`. The GPU pays off for large data sets; for a single
 EHT-sized image the default CPU path is faster. For many images at once, such as a parameter survey,
-see `ehtim.imaging.survey_gpu.run_survey_gpu` on the GPU, or `ehtim.survey.run_survey`, which runs
-the images in parallel on CPU cores (it needs paramsurvey).
+see `ehtim.imaging.survey_gpu.run_survey_gpu` on the GPU, or `ehtim.survey.run_survey`, which can
+run the images in parallel on CPU cores (set `nproc` in `create_params_fixed`; it needs paramsurvey).
 
 ```bash
 pip install "ehtim[jax]"   # JAX on CPU
