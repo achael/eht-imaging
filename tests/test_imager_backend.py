@@ -1599,14 +1599,12 @@ class TestFourierGridParams:
         imgr = eh.imager.Imager(
             obs, gauss_im, prior_im=gauss_im, flux=gauss_im.total_flux(),
             data_term={"vis": 100}, ttype="direct", pol="I",
-            fft_pad_factor=4, fft_gridder_prad=3, nfft_eps=1e-12, nfft_nthreads=2,
+            nfft_eps=1e-12, nfft_nthreads=2,
         )
         imgr.check_params()
         imgr.check_limits()
         imgr.init_imager()
         fp = imgr._fft_params()
-        assert fp.fft_pad_factor == 4
-        assert fp.fft_gridder_prad == 3
         assert fp.nfft_eps == 1e-12
         assert fp.nfft_nthreads == 2
 
@@ -1627,6 +1625,14 @@ class TestFourierGridParams:
     @pytest.mark.parametrize("name", ["fft_conv_func", "fft_interp_order"])
     def test_fast_only_options_raise(self, gauss_im, observe, name):
         with pytest.raises(ValueError, match=f"{name} only applied to ttype='fast'"):
+            eh.imager.Imager(observe(gauss_im), gauss_im, prior_im=gauss_im,
+                             flux=gauss_im.total_flux(), data_term={"vis": 100},
+                             ttype="direct", **{name: 3})
+
+    @pytest.mark.parametrize("name", ["fft_gridder_prad", "fft_pad_factor"])
+    def test_unused_grid_options_raise(self, gauss_im, observe, name):
+        """Passing fft_gridder_prad or fft_pad_factor raises and points to nfft_eps."""
+        with pytest.raises(ValueError, match=f"{name} is no longer used.*nfft_eps"):
             eh.imager.Imager(observe(gauss_im), gauss_im, prior_im=gauss_im,
                              flux=gauss_im.total_flux(), data_term={"vis": 100},
                              ttype="direct", **{name: 3})

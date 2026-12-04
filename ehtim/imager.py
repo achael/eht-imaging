@@ -208,9 +208,13 @@ class Imager:
             if name in kwargs:
                 raise ValueError(f"{name} only applied to ttype='fast', which was removed in "
                                  "ehtim 2.0")
-        # fft_gridder_prad and fft_pad_factor are not used; kept for backward compatibility
-        self._fft_gridder_prad = kwargs.get('fft_gridder_prad', GRIDDER_P_RAD_DEFAULT)
-        self._fft_pad_factor = kwargs.get('fft_pad_factor', FFT_PAD_DEFAULT)
+        # finufft picks its own grid, so these two do nothing; nfft_eps sets its accuracy
+        for name in ('fft_gridder_prad', 'fft_pad_factor'):
+            if name in kwargs:
+                raise ValueError(f"{name} is no longer used: nfft picks its own grid, and "
+                                 "nfft_eps sets its accuracy")
+        self._fft_gridder_prad = GRIDDER_P_RAD_DEFAULT
+        self._fft_pad_factor = FFT_PAD_DEFAULT
         self._nfft_eps = kwargs.get('nfft_eps', NFFT_EPS_DEFAULT)
         self._nfft_nthreads = kwargs.get('nfft_nthreads', NFFT_NTHREADS_DEFAULT)
         self._optimizer = kwargs.get('optimizer', None)
