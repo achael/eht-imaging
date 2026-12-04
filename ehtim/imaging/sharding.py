@@ -42,6 +42,7 @@ people who do not have jax installed.
 import numpy as np
 
 import ehtim.imaging.multifreq_imager_utils as mfutils
+import ehtim.observing.obs_helpers as obsh
 from ehtim.imaging.imager_backend import (
     check_jax_supported,
     compute_chisq_dict,
@@ -189,7 +190,7 @@ class _NFFTView:
         self.ydim = ydim
 
 
-def _make_sharded_nufft2(mesh, axis, uv_sharded, eps, shape):
+def _make_sharded_nufft2(mesh, axis, view):
     """Map a replicated image grid to sharded visibility samples, with a hand-written gradient.
 
     The forward pass is just nufft2 on each GPU's slice of uv. The backward pass is the part
@@ -199,7 +200,7 @@ def _make_sharded_nufft2(mesh, axis, uv_sharded, eps, shape):
     points, so adding up each device's nufft1 gives the same answer as one nufft1 over all
     of them.
 
-    `shape` is the (xdim, ydim) image grid.
+    `view` is the _NFFTView holding the sharded uv points, the eps and the image size.
     """
     import jax
     from jax.sharding import PartitionSpec as P
@@ -209,10 +210,14 @@ def _make_sharded_nufft2(mesh, axis, uv_sharded, eps, shape):
     except ImportError:
         from jax.experimental.shard_map import shard_map
 
-    fwd = shard_map(lambda g, u: nufft2(g, u[:, 0], u[:, 1], iflag=-1, eps=eps),
+    uv_sharded, shape = view.uv_finufft, (view.xdim, view.ydim)
+    # complex64 transforms get a looser eps, as in nufft2_backend
+    fwd = shard_map(lambda g, u: nufft2(g, u[:, 0], u[:, 1], iflag=-1,
+                                        eps=obsh.jax_nfft_eps(view, g.dtype)),
                     mesh=mesh, in_specs=(P(), P(axis, None)), out_specs=P(axis))
     bwd = shard_map(lambda c, u: jax.lax.psum(
-                        nufft1(shape, c, u[:, 0], u[:, 1], iflag=-1, eps=eps), axis),
+                        nufft1(shape, c, u[:, 0], u[:, 1], iflag=-1,
+                               eps=obsh.jax_nfft_eps(view, c.dtype)), axis),
                     mesh=mesh, in_specs=(P(axis), P(axis, None)), out_specs=P())
 
     @jax.custom_vjp
@@ -313,8 +318,7 @@ def make_sharded_value_and_grad(initvec, config, which_solve, data_tuples,
                     for i, (uv_s, pf_s) in enumerate(zip(uvs, pfs)):
                         eps, xdim, ydim = nfft_static[key][i]
                         v = _NFFTView(uv_s, pf_s, eps, xdim, ydim)
-                        v._sharded_transform = _make_sharded_nufft2(
-                            mesh, axis, uv_s, eps, (xdim, ydim))
+                        v._sharded_transform = _make_sharded_nufft2(mesh, axis, v)
                         views.append(v)
                     rebuilt[key] = (data, sigma, views)
                 chi2 = compute_chisq_dict(imcur, dat_keys, config, rebuilt,

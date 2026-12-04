@@ -349,3 +349,41 @@ def test_stack_channels_does_not_spike_one_device():
     assert new < 0.7 * old, (
         f"device 0 peak: naive {old/2**20:.0f} MiB, sharded build "
         f"{new/2**20:.0f} MiB ({new/old:.2f}x)")
+
+
+# ---------------------------------------------------------------------------
+# Sharded nfft eps (runs on CPU)
+# ---------------------------------------------------------------------------
+
+
+def test_sharded_nfft_raises_the_eps_in_single_precision(monkeypatch):
+    """Complex64 sharded transforms use the looser single-precision eps, like unsharded ones."""
+    import jax.numpy as jnp
+    jax_finufft = pytest.importorskip("jax_finufft")
+
+    from ehtim.imaging.sharding import _make_sharded_nufft2, _NFFTView, build_mesh
+    from ehtim.observing.obs_helpers import jax_nfft_eps
+
+    eps_seen = {}
+
+    def nufft2(f, x, y, *, iflag, eps):
+        eps_seen.setdefault("nufft2", set()).add(eps)
+        return jnp.zeros(x.shape, f.dtype)
+
+    def nufft1(shape, c, x, y, *, iflag, eps):
+        eps_seen.setdefault("nufft1", set()).add(eps)
+        return jnp.zeros(shape, c.dtype)
+
+    # stubbed, since finufft 2.6 refuses a tight eps in single precision
+    monkeypatch.setattr(jax_finufft, "nufft1", nufft1)
+    monkeypatch.setattr(jax_finufft, "nufft2", nufft2)
+    uv = jnp.asarray(np.random.default_rng(0).uniform(-np.pi, np.pi, size=(6, 2)))
+    view = _NFFTView(uv, None, 1e-9, 32, 48)
+    transform = _make_sharded_nufft2(build_mesh(jax.devices("cpu")[:1]), "shard", view)
+    for dtype in (jnp.complex64, jnp.complex128):
+        eps_seen.clear()
+        vis, pullback = jax.vjp(transform, jnp.ones((32, 48), dtype))
+        pullback(vis)
+        want = jax_nfft_eps(view, dtype)
+        assert eps_seen == {"nufft1": {want}, "nufft2": {want}}
+    assert jax_nfft_eps(view, jnp.complex64) > view.eps
