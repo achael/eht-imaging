@@ -213,6 +213,13 @@ class TestSelfCalReturnTypes:
         assert isinstance(out, eh.caltable.Caltable)
 
 
+def test_fast_ttype_raises(obs_dense, gauss_im):
+    """ttype='fast' raises instead of calibrating."""
+    with pytest.raises(ValueError, match="removed in ehtim 2.0"):
+        scal.self_cal(obs_dense, gauss_im, method='both', ttype='fast',
+                      processes=SELF_CAL_PROCESSES, show_solution=SHOW_SOLUTION)
+
+
 # ---------------------------------------------------------------------------
 # Section 4: Method branches
 # ---------------------------------------------------------------------------

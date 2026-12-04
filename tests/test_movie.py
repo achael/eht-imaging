@@ -272,3 +272,10 @@ def test_movie_hdf5_roundtrip(tmp_path):
     mov2 = eh.movie.load_hdf5(fname)
     assert mov2.nframes == mov.nframes
     np.testing.assert_allclose(mov2.frames[0], mov.frames[0], rtol=1e-6)
+
+
+def test_observe_same_nonoise_fast_raises(gauss_im, obs_direct):
+    """ttype='fast' raises instead of sampling the movie."""
+    mov = eh.movie.merge_im_list([gauss_im, gauss_im], framedur=3600)
+    with pytest.raises(ValueError, match="removed in ehtim 2.0"):
+        mov.observe_same_nonoise(obs_direct, ttype="fast")
