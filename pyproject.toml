@@ -77,6 +77,9 @@ Download = "https://github.com/achael/eht-imaging/archive/v1.4.0.tar.gz"
 where = ["."]
 include = ["ehtim*"]                # finds ehtim and all subpackages automatically
 
+[tool.setuptools.package-data]
+ehtim = ["SITES.txt"]               # site table read by Vex
+
 [tool.setuptools]
 script-files = [                    # replaces scripts=[...] — installs raw script files
     "scripts/calibrate.py",

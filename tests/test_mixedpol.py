@@ -1020,9 +1020,6 @@ def test_load_array_txt_legacy_bit_identical(fname):
     (mixpol added a feed_type column; nothing else may differ).
     """
     path = os.path.join(ARRAYS_DIR, fname)
-    # SITES.txt is a non-array reference file (site name → code table).
-    if fname == 'SITES.txt':
-        pytest.skip("SITES.txt is not an Array file")
     arr = ea.load_txt(path)
 
     raw = np.loadtxt(path, dtype=bytes, comments='#').astype(str)
