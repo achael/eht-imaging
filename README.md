@@ -40,8 +40,11 @@ export OPENBLAS_THREAD_TIMEOUT=4
 export OMP_WAIT_POLICY=PASSIVE
 ```
 
-In tests on a multicore machine with a standard NumPy and SciPy install, imaging
-ran 13 to 22 times faster.
+With the default `ttype='nfft'`, ehtim picks the FINUFFT thread count from the size of
+each transform. EHT-sized images use one thread, so they run nearly as fast without
+these settings; larger images get more threads, and more again with
+`OMP_WAIT_POLICY=PASSIVE`. The count never goes above `OMP_NUM_THREADS` if that is set.
+To choose it yourself, pass `nfft_nthreads` to the `Imager`.
 
 ## Optional Dependencies
 Certain functions require packages not in the default install:
