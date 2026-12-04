@@ -26,8 +26,7 @@ try:
     import paramsurvey
     import paramsurvey.params
 except ImportError:
-    print("Warning: paramsurvey not installed!")
-    print("Please install paramsurvey to use the survey package!")
+    paramsurvey = None
 
 import ehtim as eh
 
@@ -545,6 +544,9 @@ def run_survey(psets, params_fixed):
         Returns:
 
     """
+    if paramsurvey is None:
+        raise ImportError("run_survey needs paramsurvey: pip install paramsurvey")
+
     # run whole survey using map function
     paramsurvey.init(backend=params_fixed['backend'], ncores=params_fixed['nproc'],
                      verbose=0,vstats=0)
@@ -624,6 +626,8 @@ def create_survey_psets(zbl=[0.6], sys_noise=[0.02], avg_time=['scan'], prior_fw
         Returns:
             (DataFrame): pandas DataFrame containing all combination of parameter sets along with index values
     """
+    if paramsurvey is None:
+        raise ImportError("create_survey_psets needs paramsurvey: pip install paramsurvey")
 
     # take all arguments and put them in a dict
     args = list(locals().keys())

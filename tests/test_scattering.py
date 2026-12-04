@@ -141,3 +141,11 @@ class TestScatterMovie:
         assert scattered.xdim == RECT_XDIM
         assert scattered.ydim == RECT_YDIM
         assert len(scattered.frames) == 2
+
+    def test_scatter_movie_on_image_list(self, model, make_rect_image):
+        """A list of images needs only framedur_sec; the frame count comes from the list."""
+        im = make_rect_image(RECT_XDIM, RECT_YDIM)
+        scattered = model.Scatter_Movie(
+            [im, im], framedur_sec=1.0, sqrtQ=model.sqrtQ_Matrix(im),
+        )
+        assert len(scattered.frames) == 2
