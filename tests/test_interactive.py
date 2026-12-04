@@ -84,6 +84,33 @@ def test_dashboard_returns_figure_with_pol_toggle(obs, im_pol):
     assert any("Toggle polarization" in s for s in button_labels)
 
 
+def test_dashboard_image_matches_display_orientation(obs, im):
+    """A pixel near the top-left of Image.display() is plotted east and north of centre."""
+    from ehtim.calibrating.self_cal import self_cal
+    row, col = 5, 10
+    point = im.copy()
+    ivec = np.full((im.ydim, im.xdim), 1e-6)
+    ivec[row, col] = 1.0
+    point.imvec = ivec.ravel()
+    point.add_qu(0.2 * ivec, 0.0 * ivec)
+    caltable = self_cal(obs, point, method="both", caltable=True,
+                        processes=0, show_solution=False)
+    fig = interactive.dashboard(point, obs, caltable, show=False)
+
+    psize_uas = im.psize / eh.RADPERUAS
+    ra = ((im.xdim - 1) / 2.0 - col) * psize_uas
+    dec = ((im.ydim - 1) / 2.0 - row) * psize_uas
+
+    heatmap = next(t for t in fig.data if isinstance(t, go.Heatmap))
+    iy, ix = np.unravel_index(np.nanargmax(np.array(heatmap.z)), np.shape(heatmap.z))
+    assert (heatmap.x[ix], heatmap.y[iy]) == pytest.approx((ra, dec))
+
+    tick = next(t for t in fig.data
+                if isinstance(t, go.Scatter) and (t.name or "").startswith("EVPA"))
+    assert (np.nanmean(np.array(tick.x, dtype=float)),
+            np.nanmean(np.array(tick.y, dtype=float))) == pytest.approx((ra, dec))
+
+
 def test_uv_area_triangle_quadrangle():
     """Sanity-check the new obs_helpers uv-area utilities."""
     from ehtim.observing.obs_helpers import uv_area_quadrangle, uv_area_triangle

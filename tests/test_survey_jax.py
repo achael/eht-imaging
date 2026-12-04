@@ -16,6 +16,16 @@ jax = pytest.importorskip("jax")
 pytest.importorskip("optax")
 
 
+def _has_gpu():
+    try:
+        return len(jax.devices("gpu")) > 0
+    except RuntimeError:
+        return False
+
+
+requires_gpu = pytest.mark.skipif(not _has_gpu(), reason="no CUDA GPU available")
+
+
 def _imager(obs, gauss_im, prior):
     return eh.imager.Imager(obs, prior, prior_im=prior, flux=gauss_im.total_flux(),
                             data_term={"vis": 1}, reg_term={"simple": 1, "tv": 1},
@@ -41,6 +51,34 @@ def test_survey_objective_matches_fixed_weights(obs_direct, gauss_im, gauss_prio
 
     assert np.allclose(float(v0), float(v1), rtol=1e-9)
     assert np.allclose(np.asarray(g0), np.asarray(g1), rtol=1e-9)
+
+
+@pytest.mark.gpu
+@requires_gpu
+def test_survey_device_cpu_runs_on_the_cpu(obs_direct, gauss_im, gauss_prior):
+    """With a GPU present, device=cpu gives exactly the run made with the CPU as jax's default device."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    cpu = jax.devices("cpu")[0]
+    grid = {"tv": np.array([10.0, 30.0])}
+    on_cpu = run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior), weight_grid=grid,
+                            maxit=20, device=cpu)[0]
+    with jax.default_device(cpu):
+        reference = run_survey_gpu(_imager(obs_direct, gauss_im, gauss_prior), weight_grid=grid,
+                                   maxit=20)[0]
+    np.testing.assert_array_equal(on_cpu, reference)
+
+
+def test_survey_list_x0_with_device(obs_direct, gauss_im, gauss_prior):
+    """A start vector given as a list, with a device set, gives the same images as an array."""
+    from ehtim.imaging.survey_gpu import run_survey_gpu
+    cpu = jax.devices("cpu")[0]
+    imgr = _imager(obs_direct, gauss_im, gauss_prior)
+    imgr.init_imager()
+    x0 = np.asarray(imgr._init_vec, float)
+    grid = {"tv": np.array([1.0, 10.0])}
+    from_list = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x0.tolist(), device=cpu)[0]
+    from_array = run_survey_gpu(imgr, weight_grid=grid, maxit=5, x0=x0, device=cpu)[0]
+    np.testing.assert_array_equal(from_list, from_array)
 
 
 def test_survey_runs_and_shapes(obs_direct, gauss_im, gauss_prior):
