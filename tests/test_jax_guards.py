@@ -65,7 +65,6 @@ class TestCheckJaxSupported:
 # ============================== through the Imager ==============================
 @requires_jax
 class TestImagerRefusesUnsupportedJaxRuns:
-
     def test_diag_dataterm_on_the_optax_path_without_use_jax(self, obs_direct, gauss_im,
                                                              gauss_prior):
         # the subtle one: an optax optimizer builds the jax objective itself, so use_jax
@@ -97,7 +96,6 @@ class TestImagerRefusesUnsupportedJaxRuns:
 # ============================== sharding and survey ==============================
 @requires_jax
 class TestShardingGuards:
-
     def test_build_mesh_without_gpus_points_at_the_mesh_kwarg(self, monkeypatch):
         # monkeypatched rather than skipped, so it runs on GPU boxes too
         jax = pytest.importorskip("jax")
