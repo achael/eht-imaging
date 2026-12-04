@@ -1632,7 +1632,7 @@ class TestFourierGridParams:
     @pytest.mark.parametrize("name", ["fft_gridder_prad", "fft_pad_factor"])
     def test_unused_grid_options_raise(self, gauss_im, observe, name):
         """Passing fft_gridder_prad or fft_pad_factor raises and points to nfft_eps."""
-        with pytest.raises(ValueError, match=f"{name} is no longer used.*nfft_eps"):
+        with pytest.raises(ValueError, match=f"{name} was removed in ehtim 2.0.*nfft_eps"):
             eh.imager.Imager(observe(gauss_im), gauss_im, prior_im=gauss_im,
                              flux=gauss_im.total_flux(), data_term={"vis": 100},
                              ttype="direct", **{name: 3})
