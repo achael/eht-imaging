@@ -60,26 +60,27 @@ pip install pandas paramsurvey plotly
 
 The imager can also use JAX, on the CPU or on NVIDIA GPUs. Call `eh.set_backend('jax')` first, which
 turns on the 64-bit floats the imager needs, then pass `use_jax=True`, or an optax optimizer such as
-`optimizer='optax-lbfgs'`, to `make_image`. The GPU pays off for large data sets (ALMA-sized, many
-frequencies); for a single EHT-sized image the default CPU path is faster. For many images at once,
-such as a parameter survey, see `ehtim.imaging.survey_gpu.run_survey_gpu`.
+`optimizer='optax-lbfgs'`, to `make_image`. The GPU pays off for large data sets; for a single
+EHT-sized image the default CPU path is faster. For many images at once, such as a parameter survey,
+see `ehtim.imaging.survey_gpu.run_survey_gpu` on the GPU, or `ehtim.survey.run_survey`, which runs
+the images in parallel on CPU cores (it needs paramsurvey).
 
 ```bash
 pip install "ehtim[jax]"   # JAX on CPU
 pip install "ehtim[gpu]"   # JAX with CUDA 12
 ```
 
-The jax-finufft wheel on PyPI is CPU-only, so `ttype='nfft'` on the GPU needs the CUDA build of
-jax-finufft described in `tutorials/ehtim_tutorial_jax.ipynb`.
+To use `ttype='nfft'` on the GPU, you also need to install jax-finufft with CUDA support by hand,
+since the jax-finufft on PyPI runs only on the CPU. `tutorials/ehtim_tutorial_jax.ipynb` describes how.
 
 ## Documentation and Tutorials
 Documentation is  [here](https://achael.github.io/eht-imaging).
 
 Changes in each release are listed in the [changelog](https://github.com/achael/eht-imaging/blob/main/CHANGELOG.md).
 
-Tutorial notebooks are in the [tutorials](https://github.com/achael/eht-imaging/tree/main/tutorials) folder; start with `ehtim_tutorial1.ipynb`.
+Tutorial notebooks are in the [tutorials](https://github.com/achael/eht-imaging/tree/main/tutorials) folder; start with `ehtim_tutorial1.ipynb`. We'd love contributed tutorials, and requests for new ones: open an issue or a pull request.
 
-[Slides](https://docs.google.com/presentation/d/1A0y9omYI2ueSUa6_t5reylBhw6eiLwjqDzw-HUOk8Ac/edit?usp=sharing) for the included tutorial walk through the basic steps of reconstructing EHT images with the code
+[Slides](https://docs.google.com/presentation/d/1A0y9omYI2ueSUa6_t5reylBhw6eiLwjqDzw-HUOk8Ac/edit?usp=sharing) for the included tutorial walk through the basic steps of reconstructing EHT images with the code. The slides are old, so some details may be out of date.
 
 Scripts in the examples directory contain several older simple example workflows but have not been recently validated.
 
