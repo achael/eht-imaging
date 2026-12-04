@@ -3996,7 +3996,7 @@ class TestDirectMatrixSizeWarning:
 
 @pytest.mark.jax
 def test_place_jax_arrays_warms_up_each_nfft_eps(monkeypatch):
-    """Each nfft eps is warmed at both upsampling factors and types on the device; direct is not."""
+    """On jax-finufft 1.3, each nfft eps is warmed at both upsampling factors and types on the device; direct is not."""
     jax = pytest.importorskip("jax")
     jax_finufft = pytest.importorskip("jax_finufft")
     from ehtim.imaging.imager_backend import _place_jax_arrays
@@ -4017,6 +4017,7 @@ def test_place_jax_arrays_warms_up_each_nfft_eps(monkeypatch):
             return real(*args, **kwargs)
         return record
 
+    monkeypatch.setattr(jax_finufft, "__version__", "1.3.1")
     monkeypatch.setattr(jax_finufft, "nufft1", spy("nufft1"))
     monkeypatch.setattr(jax_finufft, "nufft2", spy("nufft2"))
     rng = np.random.default_rng(0)
@@ -4036,3 +4037,31 @@ def test_place_jax_arrays_warms_up_each_nfft_eps(monkeypatch):
     _place_jax_arrays(nfft, image, image, device=device)
     assert sorted(calls) == sorted((name, eps, upsampfac, True) for eps in (1e-6, 1e-9)
                                    for upsampfac in (1.25, 2.0) for name in ("nufft1", "nufft2"))
+
+
+@pytest.mark.jax
+def test_place_jax_arrays_skips_warm_up_on_jax_finufft_1_4(monkeypatch):
+    """jax-finufft 1.4 and newer get no warm-up, so tight eps doesn't hit finufft's upsampling check."""
+    jax = pytest.importorskip("jax")
+    jax_finufft = pytest.importorskip("jax_finufft")
+    from ehtim.imaging.imager_backend import _place_jax_arrays
+    from ehtim.observing.obs_helpers import NFFTInfo
+
+    calls = []
+
+    def spy(name):
+        real = getattr(jax_finufft, name)
+
+        def record(*args, **kwargs):
+            calls.append(name)
+            return real(*args, **kwargs)
+        return record
+
+    monkeypatch.setattr(jax_finufft, "__version__", "1.4.0")
+    monkeypatch.setattr(jax_finufft, "nufft1", spy("nufft1"))
+    monkeypatch.setattr(jax_finufft, "nufft2", spy("nufft2"))
+    uv = np.random.default_rng(0).uniform(-2e9, 2e9, size=(6, 2))
+    info = NFFTInfo(16, 16, 1e-10, ehc.PULSE_DEFAULT, 2, 2, uv, eps=1e-12)
+    ones, image = np.ones(6), np.ones(16 * 16)
+    _place_jax_arrays({"vis": (ones, ones, info)}, image, image, device=jax.devices("cpu")[0])
+    assert calls == []

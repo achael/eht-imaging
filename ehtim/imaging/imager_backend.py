@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 import numpy as np
+from packaging.version import Version
 
 import ehtim.const_def as ehc
 import ehtim.imaging.imager_utils as imutils
@@ -2129,6 +2130,8 @@ def _place_jax_arrays(data_tuples, priorvec, initvec, device=None):
 def _warm_up_nfft(data_tuples, put):
     """Run tiny eager jax_finufft transforms at each eps the nfft data terms use.
 
+    Only jax-finufft older than 1.4 needs this; on newer versions it does nothing.
+
     Parameters
     ----------
     data_tuples : dict
@@ -2144,8 +2147,14 @@ def _warm_up_nfft(data_tuples, put):
                     eps_set.add(info.eps)
     if not eps_set:
         return
+    import jax_finufft
     from jax_finufft import nufft1, nufft2
     from jax_finufft.options import Opts
+
+    # jax-finufft 1.4 doesn't have the race below, and its finufft rejects upsampling 1.25 at
+    # tight eps.
+    if Version(jax_finufft.__version__) >= Version("1.4"):
+        return
 
     # jax-finufft 1.3's finufft fills a shared kernel cache without a lock, so its first calls can
     # crash if two run at once. It always picks upsampling 1.25 or 2.0; tiny calls at both fill it.
