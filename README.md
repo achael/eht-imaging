@@ -39,16 +39,18 @@ export OPENBLAS_THREAD_TIMEOUT=4
 export OMP_WAIT_POLICY=PASSIVE
 ```
 
-They make idle threads sleep instead of keeping the CPU busy. Without them, imaging still
-works, but larger images can be several times slower (about 10 times in our tests).
-EHT-sized images are only a little slower.
+They let idle threads in NumPy, SciPy and FINUFFT sleep instead of keeping the CPU busy
+while they wait. Without them, imaging still works, but images a few hundred pixels across
+can be several times slower (up to about 10 times in our tests). EHT-sized images are only
+a little slower.
 
 You usually don't need to set the number of threads. ehtim picks it for FINUFFT (the
 default `nfft` transform) from the image size and the number of visibilities. If you run
 several imaging jobs at once, for example in a multiprocessing pool, set
 `OMP_NUM_THREADS` to the number of cores each job should use (for example
-`export OMP_NUM_THREADS=4`), and ehtim will stay within it. To choose the count for one
-imager, pass `nfft_nthreads` to the `Imager`.
+`export OMP_NUM_THREADS=4`), and ehtim will stay within it. Imaging with jax on the CPU is
+the exception: apart from the nfft, jax runs on its own threads and does not read
+`OMP_NUM_THREADS`. To choose the count for one imager, pass `nfft_nthreads` to the `Imager`.
 
 ## Optional Dependencies
 Certain functions require packages not in the default install:
