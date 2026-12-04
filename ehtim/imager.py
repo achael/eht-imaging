@@ -127,7 +127,9 @@ class Imager:
        Args:
            nfft_nthreads (int): threads finufft may use for each transform when
                ttype='nfft'. The default, 0, picks a count from the image size and the
-               number of visibilities, never more than OMP_NUM_THREADS if that is set
+               number of visibilities, never more than OMP_NUM_THREADS if that is set.
+               run_survey_gpu on the CPU sends all its images to finufft at once, so set
+               it to the number of cores there
     """
 
     def __init__(self, obs_in, init_im,
