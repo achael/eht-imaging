@@ -872,6 +872,6 @@ def prep_plot_lists(obslist, imlist, clist=ehc.SCOLORS, legendlabels=None,
             markers.append('o')
 
     if len(obslist_plot) > len(clist):
-        Exception("More observations than colors -- Add more colors to clist!")
+        raise Exception("More observations than colors -- Add more colors to clist!")
 
     return (obslist_plot, clist_plot, legendlabels_plot, markers)
