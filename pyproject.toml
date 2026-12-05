@@ -47,17 +47,17 @@ dev = [
     "pandas",
     "paramsurvey",
     "plotly",
-    "jax>=0.7",
+    "jax>=0.12",
     "jax-finufft>=1.4",
     "optax>=0.2",
 ]
 jax = [
-    "jax>=0.7",
+    "jax>=0.12",
     "jax-finufft>=1.4",
     "optax>=0.2",
 ]
 gpu = [
-    "jax[cuda12]>=0.7",
+    "jax[cuda12]>=0.12",
     "jax-finufft>=1.4",
     "optax>=0.2",
 ]

@@ -79,10 +79,10 @@ Support for linear and mixed feeds is planned for 2.1. 2.0 contains only groundw
   `ehtim.statistics.dataframes`, `Obsdata.flags_from_file` and
   `Obsdata.filter_subscan_dropouts`, paramsurvey for `ehtim.survey`, and plotly for
   `ehtim.plotting.interactive`. (#252, #271, #289, #344)
-- JAX imaging with `ttype='nfft'` needs jax-finufft 1.4 or newer, and raises an error with an
-  older one. The jax-finufft on PyPI runs only on the CPU. For `ttype='nfft'` on a GPU, install
-  jax-finufft with CUDA support by hand, as `tutorials/ehtim_tutorial_jax.ipynb` describes.
-  (#344, #351)
+- The `[jax]` and `[gpu]` extras install jax 0.12 and jax-finufft 1.4 or newer. JAX imaging
+  with `ttype='nfft'` raises an error with an older jax-finufft. The jax-finufft on PyPI runs only
+  on the CPU. For `ttype='nfft'` on a GPU, install jax-finufft with CUDA support by hand, as
+  `tutorials/ehtim_tutorial_jax.ipynb` describes. (#344, #351)
 
 #### Results that change
 
