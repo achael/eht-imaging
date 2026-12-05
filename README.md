@@ -16,11 +16,13 @@ The package contains several primary classes for loading, simulating, and manipu
 
 ## Installation
 
-The latest [release](https://github.com/achael/eht-imaging/releases/latest) requires Python 3.11 or newer. Simply install pip and run
+The latest [release](https://github.com/achael/eht-imaging/releases/latest) requires Python 3.12 or newer. Simply install pip and run
 
 ```bash
 pip install ehtim
 ```
+
+With Python 3.11 or older, pip installs ehtim 1.3.2 instead.
 
 Incremental updates are developed on the [dev branch](https://github.com/achael/eht-imaging/tree/dev). To use the very latest (unstable) code, checkout the dev branch, change to the main eht-imaging directory, and run:
 
@@ -69,9 +71,6 @@ run the images in parallel on CPU cores (set `nproc` in `create_params_fixed`; i
 pip install "ehtim[jax]"   # JAX on CPU
 pip install "ehtim[gpu]"   # JAX with CUDA 12
 ```
-
-Use Python 3.12 or newer for JAX if you can: the newest jax and jax-finufft no longer support Python
-3.11, which stays on jax 0.10 and jax-finufft 1.3.
 
 To use `ttype='nfft'` on the GPU, you also need to install jax-finufft with CUDA support by hand,
 since the jax-finufft on PyPI runs only on the CPU. `tutorials/ehtim_tutorial_jax.ipynb` describes how.

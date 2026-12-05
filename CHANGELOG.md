@@ -4,7 +4,7 @@
 
 ehtim 2.0 is the first release since 1.3.2. It adds imaging with JAX on CPUs and GPUs, new
 optimizers, parameter surveys on the GPU, and finufft in place of pyNFFT. It also fixes many
-bugs, several of which gave wrong results without an error. It needs Python 3.11 or newer.
+bugs, several of which gave wrong results without an error. It needs Python 3.12 or newer.
 Version 1.4.0 was prepared but never published, so everything in it is part of 2.0.
 
 The public 2017 M87 and Sgr A* imaging scripts run on 2.0 without changes. Their images match
@@ -59,7 +59,7 @@ Support for linear and mixed feeds is planned for 2.1. 2.0 contains only groundw
 - **Gains and D-terms in separate tables.** A `Caltable` keeps per-site gains in `ct.gains` and
   D-terms in `ct.dterms`, each with its own times. `ct.data` still gives the gains, and caltables
   saved by 1.3.2 load as before. (#331)
-- **Current Python and packages.** ehtim runs on Python 3.11 to 3.14, with NumPy 2 and current
+- **Current Python and packages.** ehtim runs on Python 3.12 to 3.14, with NumPy 2 and current
   SciPy, Astropy and matplotlib. (#271, #344)
 - Smaller additions: `eh.__version__` gives the version. `Movie` frame accessors such as
   `iframes` and `rrframes` now work in any polrep, as they do on `Image`. `Image` and `Movie`
@@ -70,7 +70,8 @@ Support for linear and mixed feeds is planned for 2.1. 2.0 contains only groundw
 
 #### Installing
 
-- Python 3.11 or newer is required. 1.3.2 declared no Python version. (#271, #344)
+- Python 3.12 or newer is required, because current jax and jax-finufft need it. 1.3.2 declared
+  no Python version, so on Python 3.11 or older pip installs 1.3.2. (#271, #344, #351)
 - NumPy 2.0 or newer is required, with SciPy 1.13, Astropy 6.0, h5py 3.0 and NetworkX 3.0 or
   newer. (#271)
 - finufft is now a required dependency. pyNFFT is no longer used. (#253)
@@ -78,10 +79,10 @@ Support for linear and mixed feeds is planned for 2.1. 2.0 contains only groundw
   `ehtim.statistics.dataframes`, `Obsdata.flags_from_file` and
   `Obsdata.filter_subscan_dropouts`, paramsurvey for `ehtim.survey`, and plotly for
   `ehtim.plotting.interactive`. (#252, #271, #289, #344)
-- For JAX, use Python 3.12 or newer if you can. On Python 3.11 you stay on jax 0.10 and
-  jax-finufft 1.3. The jax-finufft on PyPI runs only on the CPU. For `ttype='nfft'` on a GPU,
-  install jax-finufft with CUDA support by hand, as `tutorials/ehtim_tutorial_jax.ipynb`
-  describes. (#339, #344, #349, #351)
+- JAX imaging with `ttype='nfft'` needs jax-finufft 1.4 or newer, and raises an error with an
+  older one. The jax-finufft on PyPI runs only on the CPU. For `ttype='nfft'` on a GPU, install
+  jax-finufft with CUDA support by hand, as `tutorials/ehtim_tutorial_jax.ipynb` describes.
+  (#344, #351)
 
 #### Results that change
 
