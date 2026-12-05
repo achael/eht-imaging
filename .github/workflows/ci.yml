@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.12", "3.13", "3.14"]
     env:
       JAX_PLATFORMS: cpu
     steps:

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 import numpy as np
+from packaging.version import Version
 
 import ehtim.const_def as ehc
 import ehtim.imaging.imager_utils as imutils
@@ -2122,40 +2123,37 @@ def _place_jax_arrays(data_tuples, priorvec, initvec, device=None):
     # Each data tuple may hold a non-array entry (the nfft NFFTInfo); leave it be.
     data_d = {key: tuple(put(v) if hasattr(v, "shape") else v for v in val)
               for key, val in data_tuples.items()}
-    _warm_up_nfft(data_tuples, put)
+    _require_jax_finufft_1_4(data_tuples)
     return data_d, put(priorvec), put(initvec), put
 
 
-def _warm_up_nfft(data_tuples, put):
-    """Run tiny eager jax_finufft transforms at each eps the nfft data terms use.
+def _require_jax_finufft_1_4(data_tuples):
+    """Raise if the nfft data terms would run on a jax-finufft older than 1.4.
+
+    Older versions can crash on their first CPU transforms and fail under vmap on current jax.
 
     Parameters
     ----------
     data_tuples : dict
         The objective's data tuples. Their NFFTInfo entries may sit alone or in lists.
-    put : callable
-        Places a host array on the objective's device, as made by _place_jax_arrays.
-    """
-    eps_set = set()
-    for val in data_tuples.values():
-        for entry in val:
-            for info in (entry if isinstance(entry, (list, tuple)) else [entry]):
-                if isinstance(info, obsh.NFFTInfo):
-                    eps_set.add(info.eps)
-    if not eps_set:
-        return
-    from jax_finufft import nufft1, nufft2
-    from jax_finufft.options import Opts
 
-    # jax-finufft 1.3's finufft fills a shared kernel cache without a lock, so its first calls can
-    # crash if two run at once. It always picks upsampling 1.25 or 2.0; tiny calls at both fill it.
-    grid = put(np.ones((16, 16), dtype=complex))
-    pts = put(np.linspace(-np.pi, np.pi, 8, endpoint=False))
-    for eps in sorted(eps_set):
-        for upsampfac in (1.25, 2.0):
-            opts = Opts(upsampfac=upsampfac)
-            vis = nufft2(grid, pts, pts, iflag=-1, eps=eps, opts=opts).block_until_ready()
-            nufft1(grid.shape, vis, pts, pts, iflag=-1, eps=eps, opts=opts).block_until_ready()
+    Raises
+    ------
+    ImportError
+        If a data term uses ttype='nfft' and the installed jax-finufft is older than 1.4.
+    """
+    has_nfft = any(isinstance(info, obsh.NFFTInfo)
+                   for val in data_tuples.values() for entry in val
+                   for info in (entry if isinstance(entry, (list, tuple)) else [entry]))
+    if not has_nfft:
+        return
+    import jax_finufft
+
+    if Version(jax_finufft.__version__) < Version("1.4"):
+        raise ImportError(
+            f"ttype='nfft' with jax needs jax-finufft 1.4 or newer, but {jax_finufft.__version__} "
+            f"is installed. Run `pip install -U jax-finufft` (Python 3.12 or newer), or for the "
+            f"GPU build 1.4 from source as the JAX tutorial describes.")
 
 
 def _prepare_jax_loss(initvec, config, which_solve, data_tuples, logfreqratio_list,
