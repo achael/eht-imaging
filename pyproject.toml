@@ -7,7 +7,7 @@ name = "ehtim"
 version = "1.4.0"
 description = "Imaging, analysis, and simulation software for radio interferometry"
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 license = { text = "GPLv3" }
 keywords = ["imaging", "astronomy", "EHT", "polarimetry"]
 
@@ -22,6 +22,8 @@ classifiers = [
     "Topic :: Software Development :: Build Tools",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 
 dependencies = [
