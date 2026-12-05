@@ -5,7 +5,7 @@ and it runs on jax, pass numpy arrays and it runs on numpy.
 
 ``set_backend("jax")`` only turns on ``jax_enable_x64``; it does not change which array
 module the kernels use. ``get_backend`` returns the selected name. JAX is imported only
-when selected; install it with the ``[dev]`` (CPU) or ``[gpu]`` (CUDA) extra.
+when selected; install it with the ``[jax]`` (CPU) or ``[gpu]`` (CUDA) extra.
 """
 import contextlib
 import importlib.util

@@ -14,4 +14,6 @@ Plotting
 .. automodule:: ehtim.plotting.comparisons
     :members:
 
+.. automodule:: ehtim.plotting.interactive
+    :members:
 

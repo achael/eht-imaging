@@ -809,6 +809,7 @@ class Image:
 
     def switch_polrep(self, polrep_out='stokes', pol_prim_out=None):
         """Return a new image with the polarization representation changed
+
            Args:
                polrep_out (str):  the polrep of the output data
                pol_prim_out (str): The default image: I,Q,U,V for stokes,
@@ -1098,7 +1099,7 @@ class Image:
            Args:
 
            Returns:
-                (float) : image-average fractional linear polarization <|m|>
+                (float) : image-average fractional linear polarization ``<|m|>``
         """
         if self.polrep == 'stokes':
             frac = np.abs(np.sum(np.sqrt(self.qvec**2 + self.uvec**2))) / np.abs(np.sum(self.ivec))
@@ -1113,7 +1114,7 @@ class Image:
            Args:
 
            Returns:
-                (float) : image-average fractional circular polarization <|v|>
+                (float) : image-average fractional circular polarization ``<|v|>``
         """
         if self.polrep == 'stokes':
             frac = np.abs(np.sum(np.sqrt(self.vvec**2))) / np.abs(np.sum(self.ivec))

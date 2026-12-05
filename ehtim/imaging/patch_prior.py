@@ -9,16 +9,26 @@
 # Code Author: Katie Bouman
 # Date: June 1, 2016
 
-from __future__ import division
-from builtins import map
-from builtins import range
 
-from matplotlib import pyplot as plt
-import ehtim.image as image
-import scipy.io
+import os
+
 import numpy as np
+import scipy.io
 
-def patchPrior(im, beta, patchPriorFile='naturalPrior.mat', patchSize=8 ):
+import ehtim.image as image
+
+# Default patch model. It is in the source tree but not in pip installs, so only editable
+# installs and runs from the source tree find it; otherwise pass patchPriorFile.
+NATURAL_PRIOR_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'naturalPrior.mat')
+NATURAL_PRIOR_URL = 'https://github.com/achael/eht-imaging/raw/main/ehtim/imaging/naturalPrior.mat'
+
+def patchPrior(im, beta, patchPriorFile=NATURAL_PRIOR_FILE, patchSize=8 ):
+
+    if not os.path.isfile(patchPriorFile):
+        raise FileNotFoundError(
+            f"Patch model not found: {patchPriorFile}. The default naturalPrior.mat is not included "
+            f"in pip installs; download it from {NATURAL_PRIOR_URL} and pass its path as patchPriorFile."
+        )
 
     # load data
     ldata = scipy.io.loadmat(patchPriorFile)
@@ -46,23 +56,23 @@ def patchPrior(im, beta, patchPriorFile='naturalPrior.mat', patchSize=8 ):
 def cleanImage(img, beta, nmodels, covs, mixweights, means, patchSize=8):
 
     # pad images with 0's
-    validRegion = np.lib.pad( np.ones(img.shape), (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
-    cleanIPad = np.lib.pad( img , (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
+    validRegion = np.pad( np.ones(img.shape), (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
+    cleanIPad = np.pad( img , (patchSize-1, patchSize-1), 'constant', constant_values=(0, 0) )
 
     # adjust the dynamic range of image to be in the range 0 to 1
     minCleanI = min( np.reshape(cleanIPad, (-1)) )
     cleanIPad = cleanIPad - minCleanI
     maxCleanI = max( np.reshape(cleanIPad, (-1)) )
-    cleanIPad = cleanIPad / maxCleanI;
+    cleanIPad = cleanIPad / maxCleanI
 
     # extract all overlapping patches from the image
     Z = im2col(np.transpose(cleanIPad), patchSize)
 
     # clean each patch by weiner filtering
     meanZ =  np.mean(Z,0)
-    Z = Z - np.tile( meanZ, [patchSize**2, 1] );
-    cleanZ = cleanPatches( Z,patchSize,(beta)**(-0.5), nmodels, covs, mixweights, means);
-    cleanZ = cleanZ + np.tile( meanZ, [patchSize**2, 1] );
+    Z = Z - np.tile( meanZ, [patchSize**2, 1] )
+    cleanZ = cleanPatches( Z,patchSize,(beta)**(-0.5), nmodels, covs, mixweights, means)
+    cleanZ = cleanZ + np.tile( meanZ, [patchSize**2, 1] )
 
     # join all patches together
     mm = validRegion.shape[0]
@@ -73,20 +83,20 @@ def cleanImage(img, beta, nmodels, covs, mixweights, means, patchSize=8):
     counts =  np.transpose( np.bincount( np.array(list(map(int, np.reshape(temp, (-1)) ))), weights=np.reshape(np.ones(cleanZ.shape), (-1))) )
 
     # normalize and put back in the original scale
-    I1 = I1/counts;
-    I1 = (I1*maxCleanI) + minCleanI;
-    I1 = I1*counts;
+    I1 = I1/counts
+    I1 = (I1*maxCleanI) + minCleanI
+    I1 = I1*counts
 
     # set all negative entries to 0 (hacky)
-    I1[I1<0] = 0;
+    I1[I1<0] = 0
 
     # crop out the center valid region
     I1 = np.extract(np.reshape(validRegion, (-1)), I1)
     counts = np.extract(np.reshape(validRegion, (-1)), counts)
 
     # reshape
-    I1 = np.transpose(np.reshape( I1, (img.shape[1], img.shape[0])));
-    counts = np.transpose(np.reshape( counts, (img.shape[1], img.shape[0])));
+    I1 = np.transpose(np.reshape( I1, (img.shape[1], img.shape[0])))
+    counts = np.transpose(np.reshape( counts, (img.shape[1], img.shape[0])))
 
     return I1, counts
 
@@ -107,26 +117,26 @@ def im2col(im, patchSize):
 
 def cleanPatches(Y, patchSize, noiseSD, nmodels, covs, mixweights, means):
 
-    SigmaNoise = noiseSD**2 * np.eye(patchSize**2);
+    SigmaNoise = noiseSD**2 * np.eye(patchSize**2)
 
     #remove DC component
-    meanY = np.mean(Y,0);
-    Y = Y - np.tile(meanY, [Y.shape[0], 1] );
+    meanY = np.mean(Y,0)
+    Y = Y - np.tile(meanY, [Y.shape[0], 1] )
 
     #calculate assignment probabilities for each mixture component for all patches
-    PYZ = np.zeros((nmodels,Y.shape[1]));
+    PYZ = np.zeros((nmodels,Y.shape[1]))
     for i in range (0,nmodels):
-        PYZ[i,:] = np.log(mixweights[i]) + loggausspdf2(Y, covs[:,:,i] + SigmaNoise);
+        PYZ[i,:] = np.log(mixweights[i]) + loggausspdf2(Y, covs[:,:,i] + SigmaNoise)
 
 
     #find the most likely component for each patch
     ks = PYZ.argmax(axis = 0)
 
     # and now perform weiner filtering
-    Xhat = np.zeros(Y.shape);
+    Xhat = np.zeros(Y.shape)
     for i in range (0,nmodels):
         inds = np.array(np.where(ks==i)).ravel()
-        Xhat[:,inds] = np.dot( covs[:,:,i], np.dot( np.linalg.inv( covs[:,:,i]+SigmaNoise ), Y[:,inds] ) ) + np.dot( SigmaNoise, np.dot( np.linalg.inv(covs[:,:,i]+SigmaNoise), np.transpose(np.tile( np.transpose(means[:,i]), [inds.shape[0], 1] )) ));
+        Xhat[:,inds] = np.dot( covs[:,:,i], np.dot( np.linalg.inv( covs[:,:,i]+SigmaNoise ), Y[:,inds] ) ) + np.dot( SigmaNoise, np.dot( np.linalg.inv(covs[:,:,i]+SigmaNoise), np.transpose(np.tile( np.transpose(means[:,i]), [inds.shape[0], 1] )) ))
 
 
     Xhat = Xhat + np.tile(meanY, [Xhat.shape[0], 1] )
@@ -138,12 +148,12 @@ def loggausspdf2(X, sigma):
 #Based on code written by Mo Chen (mochen@ie.cuhk.edu.hk). March 2009.
     d = X.shape[0]
 
-    R = np.linalg.cholesky(sigma).T;
+    R = np.linalg.cholesky(sigma).T
     # todo check that sigma is psd
 
-    q = np.sum( ( np.dot( np.linalg.inv(np.transpose(R)) , X ) )**2 , 0);  # quadratic term (M distance)
-    c = d*np.log(2*np.pi)+2*np.sum(np.log( np.diagonal(R) ), 0);   # normalization constant
-    y = -(c+q)/2.0;
+    q = np.sum( ( np.dot( np.linalg.inv(np.transpose(R)) , X ) )**2 , 0)  # quadratic term (M distance)
+    c = d*np.log(2*np.pi)+2*np.sum(np.log( np.diagonal(R) ), 0)   # normalization constant
+    y = -(c+q)/2.0
 
     return y
 

@@ -276,7 +276,7 @@ class Vex:
     def get_SEFD(self, station):
         """Find SEFD for a given station.
         """
-        f = open(os.path.dirname(os.path.abspath(__file__)) + "/../arrays/SITES.txt")
+        f = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "SITES.txt"))
         sites = f.readlines()
         f.close()
         for i in range(len(sites)):

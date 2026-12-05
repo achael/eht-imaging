@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=64", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ehtim"
-version = "1.4.0"
+version = "2.0.0"
 description = "Imaging, analysis, and simulation software for radio interferometry"
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
-license = { text = "GPLv3" }
+requires-python = ">=3.12"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE.txt"]
 keywords = ["imaging", "astronomy", "EHT", "polarimetry"]
 
 authors = [
@@ -20,9 +21,9 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Topic :: Software Development :: Build Tools",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 
 dependencies = [
@@ -34,7 +35,7 @@ dependencies = [
     "skyfield",
     "h5py>=3.0",
     "requests",
-    "future",
+    "packaging",
     "networkx>=3.0",
 ]
 
@@ -46,25 +47,37 @@ dev = [
     "pandas",
     "paramsurvey",
     "plotly",
-    "jax>=0.7",
-    "jax-finufft>=1.3",
+    "jax>=0.12",
+    "jax-finufft>=1.4",
+    "optax>=0.2",
+]
+jax = [
+    "jax>=0.12",
+    "jax-finufft>=1.4",
     "optax>=0.2",
 ]
 gpu = [
-    "jax[cuda12]>=0.7",
-    "jax-finufft>=1.3",
+    "jax[cuda12]>=0.12",
+    "jax-finufft>=1.4",
     "optax>=0.2",
+]
+docs = [
+    "sphinx>=7,<10",
+    "sphinx_rtd_theme>=2,<4",
 ]
 
 [project.urls]
 Homepage = "https://github.com/achael/eht-imaging"
-Download = "https://github.com/achael/eht-imaging/archive/v1.4.0.tar.gz"
+Download = "https://github.com/achael/eht-imaging/archive/v2.0.0.tar.gz"
 
 # --- setuptools-specific config ---
 
 [tool.setuptools.packages.find]     # replaces packages=[...] — auto-discovers
 where = ["."]
 include = ["ehtim*"]                # finds ehtim and all subpackages automatically
+
+[tool.setuptools.package-data]
+ehtim = ["SITES.txt"]               # site table read by Vex
 
 [tool.setuptools]
 script-files = [                    # replaces scripts=[...] — installs raw script files
@@ -90,7 +103,7 @@ markers = [
 # --- ruff ---
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 120
 
 [tool.ruff.lint]

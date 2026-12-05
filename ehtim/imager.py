@@ -834,7 +834,7 @@ class Imager:
         _coord_matrix, _logfreqratio_list, _nimage, _which_solve.
 
         See the naming-convention block at the top of imager_backend.py for
-        init_* vs prior_*, *_phys vs *_solver, *_arr vs *_vec.
+        ``init_*`` vs ``prior_*``, ``*_phys`` vs ``*_solver``, ``*_arr`` vs ``*_vec``.
         """
         n_obs = len(self.obslist_next)
         if not (len(self.freq_list) == n_obs
