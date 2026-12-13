@@ -279,7 +279,7 @@ def load_im_fits(filename, aipscc=False, pulse=ehc.PULSE_DEFAULT,
             print(' Warning! file RA>24, interpreting as decimal deg. : %.3f deg -> %.3f hr'%(ra,ranew))
             ra = ranew
         else:
-            raise Exception('Cannot interpret fits file RA %.23!'%ra)
+            raise Exception('Cannot interpret fits file RA %.3f!'%ra)
     elif ra<0:
         raise Exception('fits file RA %.3f<0!'%ra)
         
@@ -1113,7 +1113,7 @@ def load_obs_uvfits(filename, polrep='stokes', flipbl=False,
             print(' Warning! file RA>24, interpreting as decimal deg. : %.3f deg -> %.3f hr'%(ra,ranew))
             ra = ranew
         else:
-            raise Exception('Cannot interpret fits file RA %.23!'%ra)
+            raise Exception('Cannot interpret fits file RA %.3f!'%ra)
     elif ra<0:
         raise Exception('fits file RA %.3f<0!'%ra)
         
@@ -1217,11 +1217,11 @@ def load_obs_uvfits(filename, polrep='stokes', flipbl=False,
 
     # If necessary, enforce single polarization
     if polrep_uvfits == 'circ':
-        if force_singlepol in ['L' or 'LL']:
+        if force_singlepol in ['L', 'LL']:
             rrweight = rrweight * 0.0
             rlweight = rlweight * 0.0
             lrweight = lrweight * 0.0
-        elif force_singlepol in ['R' or 'RR']:
+        elif force_singlepol in ['R', 'RR']:
             llweight = llweight * 0.0
             rlweight = rlweight * 0.0
             lrweight = lrweight * 0.0
